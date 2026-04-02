@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Boston Transit Equity Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+:root {
+  --bg:     #080c14;
+  --hdr:    #0d1420;
+  --panel:  #0f1623;
+  --s2:     #1a2235;
+  --s3:     #242f42;
+  --border: rgba(255,255,255,.07);
+  --text:   #e8edf5;
+  --muted:  #7a8fa6;
+  --dim:    #4a5a6a;
+  --orange: #f55a00;
+  --red:    #e63946;
+  --green:  #4caf50;
+  --blue:   #2196f3;
+  --gold:   #f0a500;
+  --sidebar-w: 340px;
+  --header-h:  72px;
+}
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: 'Inter', sans-serif;
+  height: 100vh; overflow: hidden;
+  display: flex; flex-direction: column;
+}
+
+/* ── Loader ── */
+#loader {
+  position: fixed; inset: 0;
+  background: var(--bg);
+  display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 1.2rem; z-index: 9999;
+  transition: opacity .4s;
+}
+.loader-ring {
+  width: 44px; height: 44px;
+  border: 3px solid rgba(245,90,0,.2);
+  border-top-color: var(--orange);
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loader-text {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: .8rem; letter-spacing: .2em;
+  text-transform: uppercase; color: var(--muted);
+}
+
+/* ── Header ── */
+#header {
+  height: var(--header-h);
+  background: var(--hdr);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center;
+  padding: 0 1.5rem;
+  gap: 1rem; flex-shrink: 0;
+  z-index: 100;
+}
+.hdr-brand {
+  display: flex; align-items: center; gap: .75rem;
+  flex-shrink: 0;
+}
+.hdr-dot {
+  width: 32px; height: 32px; border-radius: 8px;
+  background: var(--orange);
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 800; font-size: 1.1rem; color: #fff;
+}
+.hdr-title {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 1.2rem; font-weight: 700; color: var(--text);
+}
+.hdr-sub {
+  font-size: .7rem; color: var(--muted);
+  letter-spacing: .05em; text-transform: uppercase;
+}
+.hdr-divider {
+  width: 1px; height: 36px;
+  background: var(--border); margin: 0 .5rem;
+  flex-shrink: 0;
+}
+.stat-cards {
+  display: flex; gap: .75rem; flex: 1;
+  overflow: hidden;
+}
+.stat-card {
+  background: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .5rem .9rem;
+  display: flex; align-items: center; gap: .75rem;
+  min-width: 160px; flex: 1; max-width: 220px;
+}
+.stat-icon {
+  font-size: 1.1rem; flex-shrink: 0;
+}
+.stat-body {}
+.stat-val {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 1.4rem; font-weight: 700;
+  line-height: 1; display: block;
+}
+.stat-lbl {
+  font-size: .65rem; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .08em;
+}
+.hdr-nav {
+  display: flex; align-items: center; gap: .5rem;
+  flex-shrink: 0; margin-left: auto;
+}
+.nav-btn {
+  background: var(--s2); border: 1px solid var(--border);
+  color: var(--muted); padding: .4rem 1rem;
+  border-radius: 6px; font-size: .78rem; cursor: pointer;
+  font-family: 'Inter', sans-serif; text-decoration: none;
+  transition: all .2s;
+}
+.nav-btn:hover { border-color: var(--orange); color: var(--orange); }
+
+/* ── Main layout ── */
+#body {
+  display: flex; flex: 1; overflow: hidden;
+}
+#map-wrap {
+  flex: 1; position: relative; overflow: hidden;
+}
+#map { width: 100%; height: 100%; }
+
+/* ── Sidebar ── */
+#sidebar {
+  width: var(--sidebar-w);
+  flex-shrink: 0;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+#sidebar::-webkit-scrollbar { width: 4px; }
+#sidebar::-webkit-scrollbar-track { background: transparent; }
+#sidebar::-webkit-scrollbar-thumb { background: var(--s3); border-radius: 2px; }
+
+.sb-section {
+  border-bottom: 1px solid var(--border);
+  padding: 1.1rem 1.2rem;
+}
+.sb-heading {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: .75rem; letter-spacing: .18em;
+  text-transform: uppercase; color: var(--muted);
+  margin-bottom: .9rem;
+}
+
+/* Layer controls */
+.radio-group { display: flex; flex-direction: column; gap: .45rem; }
+.radio-item {
+  display: flex; align-items: center; gap: .6rem;
+  cursor: pointer; padding: .4rem .5rem;
+  border-radius: 6px; transition: background .15s;
+}
+.radio-item:hover { background: var(--s2); }
+.radio-item input[type=radio] { display: none; }
+.radio-dot {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--dim);
+  flex-shrink: 0; transition: all .2s;
+  display: flex; align-items: center; justify-content: center;
+}
+.radio-item.checked .radio-dot {
+  border-color: var(--orange);
+  background: var(--orange);
+  box-shadow: 0 0 0 3px rgba(245,90,0,.2);
+}
+.radio-item.checked .radio-dot::after {
+  content: ''; width: 5px; height: 5px;
+  border-radius: 50%; background: #fff;
+}
+.radio-label { font-size: .85rem; color: var(--muted); }
+.radio-item.checked .radio-label { color: var(--text); }
+
+/* Overlay checkboxes */
+.check-group { display: flex; flex-direction: column; gap: .4rem; }
+.check-item {
+  display: flex; align-items: center; gap: .6rem;
+  cursor: pointer; padding: .35rem .5rem;
+  border-radius: 6px; transition: background .15s;
+}
+.check-item:hover { background: var(--s2); }
+.check-box {
+  width: 14px; height: 14px; border-radius: 3px;
+  border: 2px solid var(--dim);
+  flex-shrink: 0; transition: all .2s;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 9px; font-weight: 700;
+}
+.check-item.checked .check-box {
+  background: var(--s3);
+  border-color: var(--muted);
+  color: var(--text);
+}
+.check-item.checked .check-box::after { content: '✓'; }
+.check-label { font-size: .82rem; color: var(--muted); }
+.check-item.checked .check-label { color: var(--text); }
+.check-swatch {
+  width: 10px; height: 10px; border-radius: 2px;
+  flex-shrink: 0; margin-left: auto;
+}
+
+/* Typology chart */
+#typo-chart { width: 100%; }
+.bar-row {
+  display: flex; align-items: center;
+  margin-bottom: .55rem; gap: .5rem;
+}
+.bar-label {
+  font-size: .68rem; color: var(--muted);
+  width: 105px; flex-shrink: 0; line-height: 1.25;
+  text-align: right;
+}
+.bar-track {
+  flex: 1; height: 14px; background: var(--s2);
+  border-radius: 3px; overflow: hidden;
+}
+.bar-fill {
+  height: 100%; border-radius: 3px;
+  transition: width .6s ease;
+}
+.bar-count {
+  font-size: .68rem; color: var(--muted);
+  width: 40px; flex-shrink: 0; text-align: right;
+}
+
+/* Detail panel */
+#detail-empty {
+  color: var(--muted); font-size: .82rem;
+  line-height: 1.65; text-align: center;
+  padding: .5rem 0;
+}
+.detail-name {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 1.1rem; font-weight: 700;
+  color: var(--text); margin-bottom: .1rem;
+}
+.detail-type {
+  font-size: .7rem; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .1em;
+  margin-bottom: .9rem;
+}
+.detail-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: .5rem;
+}
+.dg-cell {
+  background: var(--s2); border-radius: 6px;
+  padding: .55rem .7rem;
+}
+.dg-val {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 1.2rem; font-weight: 700;
+  display: block; line-height: 1;
+}
+.dg-lbl {
+  font-size: .62rem; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .07em;
+  margin-top: .2rem; display: block;
+}
+.detail-badge {
+  display: inline-block;
+  font-size: .7rem; font-weight: 600;
+  padding: .25rem .65rem; border-radius: 20px;
+  margin-top: .75rem;
+}
+.badge-crisis { background: rgba(230,57,70,.15); color: var(--red); }
+.badge-good   { background: rgba(33,150,243,.15); color: var(--blue); }
+.badge-opp    { background: rgba(76,175,80,.15); color: var(--green); }
+.badge-mid    { background: rgba(122,143,166,.12); color: var(--muted); }
+
+/* Map legend overlay */
+#map-legend {
+  position: absolute; bottom: 1.5rem; left: 1.2rem;
+  background: rgba(8,12,20,.88); backdrop-filter: blur(8px);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: .8rem 1rem;
+  z-index: 600; min-width: 148px;
+}
+#map-legend h4 {
+  font-size: .65rem; letter-spacing: .15em;
+  text-transform: uppercase; color: var(--muted);
+  margin-bottom: .5rem;
+}
+.leg-item { display: flex; align-items: center; gap: .5rem; font-size: .78rem; color: var(--muted); margin-bottom: .28rem; }
+.leg-sw   { width: 13px; height: 13px; border-radius: 3px; flex-shrink: 0; }
+.leg-grad { width: 118px; height: 9px; border-radius: 3px; margin-bottom: .28rem; }
+.leg-range { display: flex; justify-content: space-between; font-size: .66rem; color: var(--muted); }
+
+/* Tooltip */
+#tip {
+  position: fixed;
+  background: rgba(15,22,35,.96);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: .6rem .85rem;
+  font-size: .78rem; line-height: 1.55;
+  pointer-events: none;
+  z-index: 2000; display: none;
+  max-width: 220px;
+}
+.tt-name { font-weight: 600; color: var(--text); margin-bottom: .2rem; }
+.tt-row { color: var(--muted); }
+.tt-row span { color: var(--text); }
+
+/* Typology colors */
+.typo-color { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+
+/* Leaflet overrides */
+.leaflet-control-attribution {
+  background: rgba(8,12,20,.6) !important;
+  color: rgba(255,255,255,.22) !important;
+  font-size: 9px !important;
+}
+.leaflet-control-attribution a { color: rgba(255,255,255,.3) !important; }
+.leaflet-popup-content-wrapper {
+  background: rgba(15,22,35,.97) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+  color: var(--text) !important;
+  font-family: 'Inter',sans-serif !important;
+  font-size: 12px !important;
+  box-shadow: 0 8px 30px rgba(0,0,0,.5) !important;
+}
+.leaflet-popup-tip { background: rgba(15,22,35,.97) !important; }
+</style>
+</head>
+<body>
+
+<div id="loader">
+  <div class="loader-ring"></div>
+  <div class="loader-text">Loading transit equity data…</div>
+</div>
+<div id="tip"></div>
+
+<!-- ── Header ─────────────────────────────────────────────── -->
+<header id="header">
+  <div class="hdr-brand">
+    <div class="hdr-dot">T</div>
+    <div>
+      <div class="hdr-title">Boston Transit Equity</div>
+      <div class="hdr-sub">Interactive Dashboard · Greater Boston · ACS 2022</div>
+    </div>
+  </div>
+  <div class="hdr-divider"></div>
+  <div class="stat-cards">
+    <div class="stat-card">
+      <div class="stat-icon" style="color:var(--red)">⚠</div>
+      <div class="stat-body">
+        <span class="stat-val" id="sc-mismatch" style="color:var(--red)">—</span>
+        <span class="stat-lbl">Transit-dependent,<br>underserved tracts</span>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon" style="color:var(--green)">◉</div>
+      <div class="stat-body">
+        <span class="stat-val" id="sc-tod" style="color:var(--green)">—</span>
+        <span class="stat-lbl">Priority TOD<br>opportunity stations</span>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon" style="color:var(--gold)">▲</div>
+      <div class="stat-body">
+        <span class="stat-val" id="sc-pop" style="color:var(--gold)">—</span>
+        <span class="stat-lbl">People in high-need<br>low-access tracts</span>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon" style="color:var(--blue)">r</div>
+      <div class="stat-body">
+        <span class="stat-val" id="sc-corr" style="color:var(--blue)">+0.30</span>
+        <span class="stat-lbl">Transit density<br>× poverty (corr.)</span>
+      </div>
+    </div>
+  </div>
+  <div class="hdr-divider"></div>
+  <div class="hdr-nav">
+    <a href="scrolly.html" class="nav-btn">← Story</a>
+  </div>
+</header>
+
+<!-- ── Body ───────────────────────────────────────────────── -->
+<div id="body">
+
+  <!-- Map -->
+  <div id="map-wrap">
+    <div id="map"></div>
+    <div id="map-legend"></div>
+  </div>
+
+  <!-- Sidebar -->
+  <div id="sidebar">
+
+    <!-- Tract color -->
+    <div class="sb-section">
+      <div class="sb-heading">Color tracts by</div>
+      <div class="radio-group" id="color-radios">
+        <label class="radio-item checked" data-field="income">
+          <input type="radio" name="colorby" value="income" checked>
+          <div class="radio-dot"></div>
+          <span class="radio-label">Median household income</span>
+        </label>
+        <label class="radio-item" data-field="poverty">
+          <input type="radio" name="colorby" value="poverty">
+          <div class="radio-dot"></div>
+          <span class="radio-label">Poverty rate</span>
+        </label>
+        <label class="radio-item" data-field="transit">
+          <input type="radio" name="colorby" value="transit">
+          <div class="radio-dot"></div>
+          <span class="radio-label">Transit commute share</span>
+        </label>
+        <label class="radio-item" data-field="typology">
+          <input type="radio" name="colorby" value="typology">
+          <div class="radio-dot"></div>
+          <span class="radio-label">Access × need typology</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Overlays -->
+    <div class="sb-section">
+      <div class="sb-heading">Show overlay</div>
+      <div class="check-group" id="overlays">
+        <label class="check-item checked" data-layer="stops">
+          <div class="check-box"></div>
+          <span class="check-label">Transit stops</span>
+          <div class="check-swatch" style="background:#fff;opacity:.7;border-radius:50%"></div>
+        </label>
+        <label class="check-item" data-layer="iso">
+          <div class="check-box"></div>
+          <span class="check-label">Walk isochrones (5/10/15 min)</span>
+          <div class="check-swatch" style="background:linear-gradient(135deg,#2ecc71,#e74c3c)"></div>
+        </label>
+        <label class="check-item" data-layer="tod">
+          <div class="check-box"></div>
+          <span class="check-label">TOD opportunity stations</span>
+          <div class="check-swatch" style="background:#4caf50;border-radius:50%"></div>
+        </label>
+        <label class="check-item" data-layer="mismatch">
+          <div class="check-box"></div>
+          <span class="check-label">Poorly-served tracts</span>
+          <div class="check-swatch" style="background:#e63946"></div>
+        </label>
+      </div>
+    </div>
+
+    <!-- Typology chart -->
+    <div class="sb-section">
+      <div class="sb-heading">Typology breakdown</div>
+      <div id="typo-chart"></div>
+    </div>
+
+    <!-- Detail panel -->
+    <div class="sb-section" style="flex:1">
+      <div class="sb-heading">Selected tract</div>
+      <div id="detail-panel">
+        <div id="detail-empty">
+          Hover or click a census tract on the map to see its equity profile.
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /sidebar -->
+</div><!-- /body -->
+
+<!-- Scripts -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+
+<script>
+// ── Constants ─────────────────────────────────────────────────────────────────
+const CENTER   = [42.315, -71.06];
+const DATA_DIR = 'outputs/';
+const EQ_DIR   = 'outputs/equity_analysis/';
+const ISO_CLR  = { 5: '#2ecc71', 10: '#f39c12', 15: '#e74c3c' };
+
+const TYPO_COLORS = {
+  high_access_high_need:  '#9b5de5',
+  high_access_mid_need:   '#4fc3f7',
+  high_access_low_need:   '#2196f3',
+  mid_access_high_need:   '#e76f51',
+  mid_access_mid_need:    '#b0bec5',
+  mid_access_low_need:    '#90caf9',
+  low_access_high_need:   '#e63946',
+  low_access_mid_need:    '#f4a261',
+  low_access_low_need:    '#546e7a',
+};
+
+// Human-readable labels
+const TYPO_LABELS = {
+  high_access_high_need:  'High access · High need',
+  high_access_mid_need:   'High access · Mid need',
+  high_access_low_need:   'High access · Low need',
+  mid_access_high_need:   'Mid access · High need',
+  mid_access_mid_need:    'Mid access · Mid need',
+  mid_access_low_need:    'Mid access · Low need',
+  low_access_high_need:   'Low access · High need',
+  low_access_mid_need:    'Low access · Mid need',
+  low_access_low_need:    'Low access · Low need',
+};
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let map, D = {};
+let lyr = { census: null, stops: null, isos: {}, tod: null, mismatch: null };
+let colorField = 'income';
+let overlayState = { stops: true, iso: false, tod: false, mismatch: false };
+
+// ── Data ──────────────────────────────────────────────────────────────────────
+async function loadAll() {
+  const load = url => fetch(url).then(r => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${url}`);
+    return r.json();
+  });
+  [D.typology, D.stops, D.iso, D.tod, D.mismatch] = await Promise.all([
+    load(EQ_DIR   + 'tract_typology.geojson'),
+    load(DATA_DIR + 'transit_stops.geojson'),
+    load(DATA_DIR + 'walk_isochrones.geojson'),
+    load(EQ_DIR   + 'tod_opportunity_stations.geojson'),
+    load(EQ_DIR   + 'transit_dependent_poorly_served.geojson'),
+  ]);
+}
+
+// ── Color scales ──────────────────────────────────────────────────────────────
+const scaleIncome  = d3.scaleSequential(d3.interpolateBlues).domain([30000, 200000]);
+const scalePoverty = d3.scaleSequential(d3.interpolateReds).domain([0, 45]);
+const scaleTransit = d3.scaleSequential(d3.interpolateGreens).domain([0, 50]);
+
+function getCensusColor(props, field) {
+  if (field === 'typology') return TYPO_COLORS[props.typology] || '#334';
+  const fmap = { income: 'median_household_income', poverty: 'poverty_rate', transit: 'transit_commute_pct' };
+  const v = +props[fmap[field]];
+  if (isNaN(v) || v < 0) return '#1e2a3a';
+  if (field === 'income')  return scaleIncome(Math.min(v, 200000));
+  if (field === 'poverty') return scalePoverty(Math.min(v, 45));
+  return scaleTransit(Math.min(v, 50));
+}
+
+// ── Map init ──────────────────────────────────────────────────────────────────
+function initMap() {
+  map = L.map('map', { center: CENTER, zoom: 11, zoomControl: false });
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OSM &copy; CARTO', subdomains: 'abcd', maxZoom: 19
+  }).addTo(map);
+  L.control.zoom({ position: 'topright' }).addTo(map);
+}
+
+// ── Census layer ──────────────────────────────────────────────────────────────
+function rebuildCensus() {
+  if (lyr.census) { map.removeLayer(lyr.census); lyr.census = null; }
+  lyr.census = L.geoJSON(D.typology, {
+    style: f => ({
+      fillColor: getCensusColor(f.properties, colorField),
+      color: 'rgba(255,255,255,.04)', weight: .4, fillOpacity: .8
+    }),
+    onEachFeature: (f, layer) => {
+      const p = f.properties;
+      layer.on('mouseover', e => {
+        e.target.setStyle({ weight: 1.5, color: 'rgba(255,255,255,.4)' });
+        showTip(e.originalEvent, p);
+        showDetail(p);
+      });
+      layer.on('mouseout', e => {
+        lyr.census.resetStyle(e.target);
+        hideTip();
+      });
+      layer.on('click', e => {
+        showDetail(p, true);
+        map.fitBounds(e.target.getBounds(), { padding: [80, 80] });
+      });
+    }
+  }).addTo(map);
+  updateLegend();
+}
+
+// ── Overlay layers ────────────────────────────────────────────────────────────
+function rebuildStops(on) {
+  if (lyr.stops) { map.removeLayer(lyr.stops); lyr.stops = null; }
+  if (!on) return;
+  lyr.stops = L.geoJSON(D.stops, {
+    pointToLayer: (f, ll) => L.circleMarker(ll, {
+      radius: 3, fillColor: '#fff', color: 'transparent', fillOpacity: .55
+    }),
+    onEachFeature: (f, ly) => ly.bindTooltip(f.properties.stop_name || 'Stop', { sticky: true })
+  }).addTo(map);
+}
+
+function rebuildIso(on) {
+  Object.values(lyr.isos).forEach(l => map.removeLayer(l)); lyr.isos = {};
+  if (!on) return;
+  [5, 10, 15].forEach(m => {
+    const feats = D.iso.features.filter(f => +f.properties.walk_minutes === m);
+    if (!feats.length) return;
+    lyr.isos[m] = L.geoJSON({ type:'FeatureCollection', features: feats }, {
+      style: { fillColor: ISO_CLR[m], color: ISO_CLR[m], weight: .5, fillOpacity: .28 }
+    }).addTo(map);
+  });
+}
+
+function rebuildTOD(on) {
+  if (lyr.tod) { map.removeLayer(lyr.tod); lyr.tod = null; }
+  if (!on) return;
+  lyr.tod = L.geoJSON(D.tod, {
+    pointToLayer: (f, ll) => {
+      const opp = f.properties.tod_opportunity;
+      return L.circleMarker(ll, {
+        radius: opp ? 9 : 4,
+        fillColor: opp ? '#4caf50' : '#666',
+        color: opp ? '#2e7d32' : 'transparent',
+        weight: opp ? 1.5 : 0,
+        fillOpacity: opp ? .9 : .4,
+      });
+    },
+    onEachFeature: (f, ly) => {
+      const p = f.properties;
+      if (!p.tod_opportunity) return;
+      const fmt = v => isNaN(+v) ? 'N/A' : (+v).toFixed(1);
+      ly.bindPopup(`
+        <div style="font-family:Inter,sans-serif;min-width:180px">
+          <div style="color:#4caf50;font-weight:700;margin-bottom:6px">TOD Opportunity Station</div>
+          <strong>${p.stop_name||'Station'}</strong><br><br>
+          <table style="font-size:11px;border-collapse:collapse">
+            <tr><td style="color:#7a8fa6;padding:1px 10px 1px 0">Poverty rate</td><td><strong>${fmt(p.poverty_rate_800m)}%</strong></td></tr>
+            <tr><td style="color:#7a8fa6;padding:1px 10px 1px 0">Median income</td><td><strong>$${Math.round(+p.median_income_800m||0).toLocaleString()}</strong></td></tr>
+            <tr><td style="color:#7a8fa6;padding:1px 10px 1px 0">Transit commute</td><td><strong>${fmt(p.transit_commute_pct_800m)}%</strong></td></tr>
+            <tr><td style="color:#7a8fa6;padding:1px 10px 1px 0">Building coverage</td><td><strong>${fmt(p.coverage_pct_400m)}%</strong></td></tr>
+          </table>
+        </div>`);
+    }
+  }).addTo(map);
+}
+
+function rebuildMismatch(on) {
+  if (lyr.mismatch) { map.removeLayer(lyr.mismatch); lyr.mismatch = null; }
+  if (!on) return;
+  lyr.mismatch = L.geoJSON(D.mismatch, {
+    style: f => ({
+      fillColor: '#e63946', color: '#ff6b7a', weight: 1, fillOpacity: .7
+    }),
+    onEachFeature: (f, ly) => {
+      const p = f.properties;
+      ly.bindTooltip(
+        `<strong>Underserved tract</strong><br>
+         Transit commute: ${(+p.transit_commute_pct||0).toFixed(1)}%<br>
+         Stations/km²: ${(+p.stations_per_km2||0).toFixed(2)}<br>
+         Poverty: ${(+p.poverty_rate||0).toFixed(1)}%`,
+        { sticky: true }
+      );
+    }
+  }).addTo(map);
+}
+
+// ── Legend ────────────────────────────────────────────────────────────────────
+const GRAD = {
+  income:  'linear-gradient(to right,#deebf7,#08306b)',
+  poverty: 'linear-gradient(to right,#fff5f0,#67000d)',
+  transit: 'linear-gradient(to right,#f7fcf5,#00441b)',
+};
+const RANGES = {
+  income: '$30K — $200K+',
+  poverty: '0% — 45%+',
+  transit: '0% — 50%+',
+};
+const TITLES = {
+  income: 'Median household income',
+  poverty: 'Poverty rate',
+  transit: 'Transit commute share',
+  typology: 'Access × Need typology',
+};
+
+function updateLegend() {
+  const el = document.getElementById('map-legend');
+  if (colorField === 'typology') {
+    const priority = ['low_access_high_need','high_access_high_need','high_access_low_need','mid_access_high_need'];
+    el.innerHTML = `<h4>${TITLES.typology}</h4>
+      ${priority.map(t => `<div class="leg-item">
+        <div class="leg-sw" style="background:${TYPO_COLORS[t]}"></div>
+        ${TYPO_LABELS[t]}
+      </div>`).join('')}
+      <div class="leg-item" style="color:var(--dim);font-size:.65rem">…and 5 more combinations</div>`;
+  } else {
+    const [lo, hi] = RANGES[colorField].split('—').map(s => s.trim());
+    el.innerHTML = `<h4>${TITLES[colorField]}</h4>
+      <div class="leg-grad" style="background:${GRAD[colorField]}"></div>
+      <div class="leg-range"><span>${lo}</span><span>${hi}</span></div>`;
+  }
+}
+
+// ── Typology bar chart ────────────────────────────────────────────────────────
+function buildTypoChart() {
+  // Count tracts and population per typology from loaded data
+  const counts = {};
+  D.typology.features.forEach(f => {
+    const t = f.properties.typology;
+    if (!t) return;
+    if (!counts[t]) counts[t] = { tracts: 0, pop: 0 };
+    counts[t].tracts++;
+    counts[t].pop += +f.properties.total_population || 0;
+  });
+
+  // Sort by population descending
+  const sorted = Object.entries(counts)
+    .sort((a, b) => b[1].pop - a[1].pop);
+  const maxPop = Math.max(...sorted.map(e => e[1].pop));
+
+  const el = document.getElementById('typo-chart');
+  el.innerHTML = sorted.map(([typo, { tracts, pop }]) => {
+    const pct = (pop / maxPop * 100).toFixed(1);
+    const fmtPop = pop > 1e6 ? (pop/1e6).toFixed(1)+'M' :
+                   pop > 1e3 ? Math.round(pop/1e3)+'K' : pop;
+    const isHighNeed = typo.includes('high_need');
+    return `<div class="bar-row">
+      <div class="bar-label" title="${TYPO_LABELS[typo]||typo}">
+        <span class="typo-color" style="background:${TYPO_COLORS[typo]||'#666'}"></span>
+        ${(TYPO_LABELS[typo]||typo).replace(' · ','\n')}
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill" style="width:${pct}%;background:${TYPO_COLORS[typo]||'#666'};opacity:${isHighNeed?1:.7}"></div>
+      </div>
+      <div class="bar-count">${fmtPop}</div>
+    </div>`;
+  }).join('');
+}
+
+// ── Tooltip ───────────────────────────────────────────────────────────────────
+const tip = document.getElementById('tip');
+function showTip(ev, p) {
+  const fmt = (v, pre='$', suf='') => isNaN(+v) ? 'N/A' : `${pre}${(+v).toLocaleString(undefined, {maximumFractionDigits:1})}${suf}`;
+  tip.style.display = 'block';
+  tip.style.left    = (ev.clientX + 14) + 'px';
+  tip.style.top     = (ev.clientY - 10) + 'px';
+  tip.innerHTML = `
+    <div class="tt-name">${p.NAMELSAD||'Census tract'}</div>
+    <div class="tt-row">Income: <span>${fmt(p.median_household_income)}</span></div>
+    <div class="tt-row">Poverty: <span>${fmt(p.poverty_rate,'','')}%</span></div>
+    <div class="tt-row">Transit commute: <span>${fmt(p.transit_commute_pct,'','')}%</span></div>
+    <div class="tt-row">Typology: <span>${TYPO_LABELS[p.typology]||p.typology||'—'}</span></div>`;
+}
+function hideTip() { tip.style.display = 'none'; }
+
+// ── Detail panel ──────────────────────────────────────────────────────────────
+function showDetail(p, pinned = false) {
+  const el = document.getElementById('detail-panel');
+  const fmt = (v, pre='$', suf='', dec=0) =>
+    isNaN(+v) ? 'N/A' : `${pre}${(+v).toLocaleString(undefined,{maximumFractionDigits:dec})}${suf}`;
+
+  const typo = p.typology || '';
+  const isHighNeed = typo.includes('high_need');
+  const isHighAccess = typo.includes('high_access');
+  const isMismatch = (+p.transit_commute_pct >= 20) && (+p.stations_per_km2 <= 0.5);
+
+  let badge = '';
+  if (typo === 'low_access_high_need')
+    badge = `<span class="detail-badge badge-crisis">High-need, underserved</span>`;
+  else if (typo === 'high_access_low_need')
+    badge = `<span class="detail-badge badge-good">Well served, low need</span>`;
+  else if (isHighNeed && isHighAccess)
+    badge = `<span class="detail-badge badge-opp">Transit-dependent urban core</span>`;
+  else
+    badge = `<span class="detail-badge badge-mid">${TYPO_LABELS[typo]||typo||'—'}</span>`;
+
+  el.innerHTML = `
+    <div class="detail-name">${p.NAMELSAD||'Census Tract'}</div>
+    <div class="detail-type">${p.county_name||''} County · ${p.TRACTCE||''}</div>
+    <div class="detail-grid">
+      <div class="dg-cell">
+        <span class="dg-val" style="color:var(--blue)">${fmt(p.median_household_income)}</span>
+        <span class="dg-lbl">Median income</span>
+      </div>
+      <div class="dg-cell">
+        <span class="dg-val" style="color:var(--red)">${fmt(p.poverty_rate,'','%',1)}</span>
+        <span class="dg-lbl">Poverty rate</span>
+      </div>
+      <div class="dg-cell">
+        <span class="dg-val" style="color:var(--green)">${fmt(p.transit_commute_pct,'','%',1)}</span>
+        <span class="dg-lbl">Transit commute</span>
+      </div>
+      <div class="dg-cell">
+        <span class="dg-val" style="color:var(--gold)">${fmt(p.total_population,'','',0)}</span>
+        <span class="dg-lbl">Population</span>
+      </div>
+      <div class="dg-cell">
+        <span class="dg-val">${fmt(p.stations_per_km2,'','',2)}</span>
+        <span class="dg-lbl">Stations/km²</span>
+      </div>
+      <div class="dg-cell">
+        <span class="dg-val">${fmt(p.pct_white,'','%',1)}</span>
+        <span class="dg-lbl">% non-Hisp. white</span>
+      </div>
+    </div>
+    ${badge}`;
+}
+
+// ── Header stats ──────────────────────────────────────────────────────────────
+function fillHeaderStats() {
+  if (D.mismatch) {
+    document.getElementById('sc-mismatch').textContent = D.mismatch.features.length;
+  }
+  if (D.tod) {
+    const n = D.tod.features.filter(f => f.properties.tod_opportunity).length;
+    document.getElementById('sc-tod').textContent = n;
+  }
+  if (D.typology) {
+    const lahn = D.typology.features
+      .filter(f => f.properties.typology === 'low_access_high_need')
+      .reduce((s, f) => s + (+f.properties.total_population || 0), 0);
+    document.getElementById('sc-pop').textContent =
+      lahn > 1e6 ? (lahn/1e6).toFixed(2)+'M' : Math.round(lahn/1000)+'K';
+  }
+}
+
+// ── Controls wiring ───────────────────────────────────────────────────────────
+function initControls() {
+  // Color-by radios
+  document.querySelectorAll('#color-radios .radio-item').forEach(item => {
+    item.addEventListener('click', () => {
+      document.querySelectorAll('#color-radios .radio-item').forEach(i => i.classList.remove('checked'));
+      item.classList.add('checked');
+      colorField = item.dataset.field;
+      rebuildCensus();
+    });
+  });
+
+  // Overlay checkboxes
+  document.querySelectorAll('#overlays .check-item').forEach(item => {
+    item.addEventListener('click', () => {
+      item.classList.toggle('checked');
+      const layer = item.dataset.layer;
+      overlayState[layer] = item.classList.contains('checked');
+      if (layer === 'stops')    rebuildStops(overlayState.stops);
+      if (layer === 'iso')      rebuildIso(overlayState.iso);
+      if (layer === 'tod')      rebuildTOD(overlayState.tod);
+      if (layer === 'mismatch') rebuildMismatch(overlayState.mismatch);
+    });
+  });
+}
+
+// ── Bootstrap ─────────────────────────────────────────────────────────────────
+async function main() {
+  try {
+    await loadAll();
+  } catch (e) {
+    document.getElementById('loader').innerHTML =
+      `<div style="text-align:center;padding:2rem;max-width:440px">
+        <div style="font-family:Barlow Condensed,sans-serif;font-size:1.5rem;font-weight:700;margin-bottom:1rem">Data could not be loaded</div>
+        <p style="color:#7a8fa6;line-height:1.6;font-size:.9rem">Serve these files over HTTP from the <code style="background:#1a2235;padding:2px 6px;border-radius:4px">fp1/</code> directory:</p>
+        <pre style="background:#1a2235;padding:.9rem 1.2rem;border-radius:8px;margin-top:1rem;font-size:.85rem;color:#f55a00">python3 -m http.server 8000</pre>
+        <p style="color:#7a8fa6;margin-top:.75rem;font-size:.85rem">Then open <strong>http://localhost:8000/dashboard.html</strong></p>
+      </div>`;
+    return;
+  }
+
+  const loader = document.getElementById('loader');
+  loader.style.opacity = '0';
+  setTimeout(() => loader.style.display = 'none', 400);
+
+  initMap();
+  fillHeaderStats();
+  initControls();
+  buildTypoChart();
+
+  // Initial layers
+  rebuildCensus();
+  rebuildStops(true);
+}
+
+document.addEventListener('DOMContentLoaded', main);
+</script>
+</body>
+</html>

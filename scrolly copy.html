@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Who Rides the T? — Boston Transit Equity</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,300;0,600;0,700;0,800;1,600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+:root {
+  --bg:      #080c14;
+  --surface: #0f1623;
+  --s2:      #1a2235;
+  --text:    #e8edf5;
+  --muted:   #7a8fa6;
+  --orange:  #f55a00;
+  --red:     #e63946;
+  --green:   #4caf50;
+  --blue:    #2196f3;
+}
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Inter', sans-serif;
+  overflow-x: hidden;
+}
+
+/* ── Loader ── */
+#loader {
+  position: fixed; inset: 0;
+  background: var(--bg);
+  display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 1.2rem;
+  z-index: 9999;
+  transition: opacity 0.4s;
+}
+.loader-ring {
+  width: 44px; height: 44px;
+  border: 3px solid rgba(245,90,0,.2);
+  border-top-color: var(--orange);
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loader-text {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: .8rem; letter-spacing: .2em;
+  text-transform: uppercase; color: var(--muted);
+}
+
+/* ── Hero ── */
+#hero {
+  min-height: 100vh;
+  display: flex; flex-direction: column;
+  justify-content: center; align-items: flex-start;
+  padding: 0 8vw;
+  background: radial-gradient(ellipse 80% 90% at 70% 40%, #1a2235 0%, #080c14 70%);
+  position: relative; overflow: hidden;
+}
+#hero::before {
+  content: '';
+  position: absolute; inset: 0;
+  background-image: repeating-linear-gradient(
+    0deg, transparent, transparent 60px,
+    rgba(255,255,255,.015) 60px, rgba(255,255,255,.015) 61px
+  ), repeating-linear-gradient(
+    90deg, transparent, transparent 60px,
+    rgba(255,255,255,.015) 60px, rgba(255,255,255,.015) 61px
+  );
+  pointer-events: none;
+}
+.hero-eyebrow {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: .8rem; letter-spacing: .2em;
+  text-transform: uppercase; color: var(--orange);
+  margin-bottom: 1.2rem;
+}
+#hero h1 {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: clamp(3.5rem, 9vw, 7rem);
+  font-weight: 800; line-height: .92;
+  max-width: 720px;
+}
+#hero h1 em { font-style: italic; color: var(--orange); }
+.hero-sub {
+  font-size: 1.1rem; line-height: 1.7;
+  color: var(--muted); max-width: 540px;
+  margin-top: 1.4rem; font-weight: 300;
+}
+.hero-stats {
+  display: flex; gap: 2.5rem;
+  margin-top: 2.5rem; flex-wrap: wrap;
+}
+.hstat {
+  border-left: 3px solid var(--orange);
+  padding-left: 1rem;
+}
+.hstat .num {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 2.4rem; font-weight: 700;
+  color: var(--orange); display: block;
+  line-height: 1;
+}
+.hstat .lbl {
+  font-size: .7rem; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .1em;
+  margin-top: .25rem; display: block;
+}
+.scroll-hint {
+  position: absolute; bottom: 2.5rem; left: 50%;
+  transform: translateX(-50%);
+  color: var(--muted); font-size: .75rem;
+  letter-spacing: .2em; text-transform: uppercase;
+  animation: bob 2s ease-in-out infinite;
+}
+@keyframes bob {
+  0%,100% { transform: translateX(-50%) translateY(0); }
+  50%      { transform: translateX(-50%) translateY(8px); }
+}
+
+/* ── Scrolly container ── */
+#scrolly {
+  display: flex;
+  align-items: flex-start;
+  position: relative;
+}
+#steps {
+  flex: 0 0 38%;
+  padding: 0 2rem 20vh 5vw;
+  position: relative; z-index: 10;
+}
+#vis-panel {
+  flex: 0 0 62%;
+  position: sticky; top: 0;
+  height: 100vh; overflow: hidden;
+}
+/* Gradient edge to blend steps into vis */
+#vis-panel::before {
+  content: '';
+  position: absolute; top: 0; left: 0;
+  width: 60px; height: 100%;
+  background: linear-gradient(to right, var(--bg), transparent);
+  z-index: 500; pointer-events: none;
+}
+#map {
+  width: 100%; height: 100%;
+}
+#chart-panel {
+  position: absolute; inset: 0;
+  background: var(--bg);
+  display: none;
+  align-items: center; justify-content: center;
+  padding: 2rem 2.5rem 2rem 3rem;
+}
+#chart-panel.visible { display: flex; }
+#map-legend {
+  position: absolute;
+  bottom: 1.5rem; right: 1.5rem;
+  background: rgba(8,12,20,.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 8px;
+  padding: .9rem 1.1rem;
+  z-index: 600; min-width: 155px;
+  display: none;
+}
+#map-legend.show { display: block; }
+#map-legend h4 {
+  font-size: .65rem; letter-spacing: .15em;
+  text-transform: uppercase; color: var(--muted);
+  margin-bottom: .55rem;
+}
+.leg-item {
+  display: flex; align-items: center;
+  gap: .5rem; font-size: .78rem;
+  color: var(--muted); margin-bottom: .3rem;
+}
+.leg-sw {
+  width: 14px; height: 14px;
+  border-radius: 3px; flex-shrink: 0;
+}
+.leg-grad {
+  width: 120px; height: 10px;
+  border-radius: 3px; margin-bottom: .3rem;
+}
+.leg-range {
+  display: flex; justify-content: space-between;
+  font-size: .68rem; color: var(--muted);
+}
+
+/* ── Step cards ── */
+.step {
+  min-height: 100vh;
+  display: flex; align-items: center;
+  padding: 10vh 0;
+}
+.step-inner {
+  background: rgba(15,22,35,.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255,255,255,.07);
+  border-radius: 12px;
+  padding: 1.8rem 2rem;
+  max-width: 400px;
+}
+.step-num {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: .72rem; letter-spacing: .2em;
+  text-transform: uppercase; color: var(--orange);
+  margin-bottom: .45rem;
+}
+.step h2 {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 1.85rem; font-weight: 700;
+  line-height: 1.1; margin-bottom: .9rem;
+}
+.step p {
+  font-size: .9rem; line-height: 1.75;
+  color: var(--muted); margin-bottom: .6rem;
+}
+.callout {
+  background: rgba(245,90,0,.1);
+  border-left: 3px solid var(--orange);
+  padding: .7rem 1rem;
+  border-radius: 0 8px 8px 0;
+  margin: .9rem 0;
+}
+.callout .big { 
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 1.9rem; font-weight: 700;
+  color: var(--orange); display: block; line-height: 1.1;
+}
+.callout small { font-size: .78rem; color: var(--muted); }
+.callout.red { background: rgba(230,57,70,.1); border-left-color: var(--red); }
+.callout.red .big { color: var(--red); }
+.callout.green { background: rgba(76,175,80,.1); border-left-color: var(--green); }
+.callout.green .big { color: var(--green); }
+.callout.blue { background: rgba(33,150,243,.1); border-left-color: var(--blue); }
+.callout.blue .big { color: var(--blue); }
+
+.tog-row {
+  display: flex; gap: .5rem; flex-wrap: wrap;
+  margin-top: .9rem;
+}
+.tog {
+  background: var(--s2);
+  border: 1px solid rgba(255,255,255,.1);
+  color: var(--muted);
+  padding: .35rem .85rem;
+  border-radius: 20px;
+  font-size: .75rem; cursor: pointer;
+  font-family: 'Inter', sans-serif;
+  transition: all .2s;
+}
+.tog:hover { border-color: var(--orange); color: var(--orange); }
+.tog.on { background: var(--orange); color: #fff; border-color: var(--orange); }
+
+/* ── Progress dots ── */
+#pdots {
+  position: fixed; right: 1.2rem; top: 50%;
+  transform: translateY(-50%);
+  z-index: 800;
+  display: flex; flex-direction: column; gap: .55rem;
+}
+.pdot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: rgba(255,255,255,.2);
+  cursor: pointer; transition: all .3s;
+}
+.pdot.on { background: var(--orange); transform: scale(1.5); }
+
+/* ── D3 chart area ── */
+.axis-line { stroke: rgba(255,255,255,.08); }
+.axis text { font-family: 'Inter', sans-serif; font-size: 11px; fill: var(--muted); }
+.dot { cursor: pointer; transition: opacity .15s; }
+.dot:hover { stroke: #fff; stroke-width: 1.5; opacity: 1 !important; }
+.q-line { stroke: rgba(255,255,255,.1); stroke-dasharray: 4,4; }
+.q-label { font-family: 'Barlow Condensed',sans-serif; font-size: 10px; fill: rgba(255,255,255,.22); text-transform: uppercase; letter-spacing: .08em; }
+.chart-title { font-family: 'Barlow Condensed',sans-serif; font-size: 16px; font-weight: 600; fill: var(--text); }
+.r-label { font-family: 'Barlow Condensed',sans-serif; font-size: 12px; fill: var(--orange); }
+
+/* ── Tooltip ── */
+#tip {
+  position: absolute;
+  background: rgba(15,22,35,.96);
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 8px;
+  padding: .65rem .9rem;
+  font-size: .78rem;
+  pointer-events: none;
+  z-index: 2000;
+  display: none;
+  max-width: 210px;
+  line-height: 1.55;
+}
+.tt-name { font-weight: 600; color: var(--text); margin-bottom: .25rem; }
+.tt-row { color: var(--muted); }
+.tt-row span { color: var(--text); font-weight: 500; }
+
+/* ── CTA section ── */
+#cta {
+  min-height: 55vh;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  text-align: center;
+  padding: 5rem 2rem;
+  background: radial-gradient(ellipse 80% 60% at 50% 110%, #1a2235, #080c14 65%);
+}
+#cta h2 {
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  font-weight: 700; max-width: 680px;
+  line-height: 1.15; margin-bottom: .9rem;
+}
+#cta p {
+  color: var(--muted); font-size: 1rem;
+  max-width: 480px; line-height: 1.7;
+  margin-bottom: 2.2rem;
+}
+.cta-btn {
+  display: inline-flex; align-items: center; gap: .5rem;
+  background: var(--orange); color: #fff;
+  text-decoration: none;
+  font-family: 'Barlow Condensed', sans-serif;
+  font-size: 1.1rem; font-weight: 600;
+  letter-spacing: .05em;
+  padding: .85rem 2rem; border-radius: 50px;
+  transition: all .25s;
+}
+.cta-btn:hover {
+  background: #ff6a1a;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(245,90,0,.35);
+}
+
+/* Leaflet overrides */
+.leaflet-control-attribution {
+  background: rgba(8,12,20,.6) !important;
+  color: rgba(255,255,255,.25) !important;
+  font-size: 9px !important;
+}
+.leaflet-control-attribution a { color: rgba(255,255,255,.35) !important; }
+.leaflet-popup-content-wrapper {
+  background: rgba(15,22,35,.96) !important;
+  border: 1px solid rgba(255,255,255,.1) !important;
+  border-radius: 8px !important;
+  color: var(--text) !important;
+  font-family: 'Inter',sans-serif !important;
+  font-size: 12px !important;
+}
+.leaflet-popup-tip { background: rgba(15,22,35,.96) !important; }
+</style>
+</head>
+<body>
+
+<div id="loader">
+  <div class="loader-ring"></div>
+  <div class="loader-text">Loading Boston transit data…</div>
+</div>
+<div id="tip"></div>
+
+<nav id="pdots">
+  <div class="pdot on" data-i="0" title="The Network"></div>
+  <div class="pdot"    data-i="1" title="Demographics"></div>
+  <div class="pdot"    data-i="2" title="The Paradox"></div>
+  <div class="pdot"    data-i="3" title="The Mismatch"></div>
+  <div class="pdot"    data-i="4" title="The Opportunity"></div>
+</nav>
+
+<!-- ── Hero ───────────────────────────────────────────────── -->
+<section id="hero">
+  <div class="hero-eyebrow">Boston MBTA Transit Equity · 2024</div>
+  <h1>Who Rides<br>the <em>T</em>?</h1>
+  <p class="hero-sub">Boston's MBTA is one of America's oldest transit systems. But the data reveals a troubling gap: the residents who depend on it most are often the least well-served.</p>
+  <div class="hero-stats">
+    <div class="hstat">
+      <span class="num">850K</span>
+      <span class="lbl">people in high-need,<br>low-access tracts</span>
+    </div>
+    <div class="hstat">
+      <span class="num">+0.30</span>
+      <span class="lbl">correlation: transit<br>density × poverty rate</span>
+    </div>
+    <div class="hstat">
+      <span class="num">92</span>
+      <span class="lbl">tracts — transit dependent<br>but poorly served</span>
+    </div>
+  </div>
+  <div class="scroll-hint">↓ scroll to explore</div>
+</section>
+
+<!-- ── Scrolly ────────────────────────────────────────────── -->
+<div id="scrolly">
+
+  <div id="steps">
+
+    <!-- Step 0: Network -->
+    <div class="step" data-step="0">
+      <div class="step-inner">
+        <div class="step-num">01 — The Network</div>
+        <h2>How far is transit from where you live?</h2>
+        <p>The MBTA spans subway, commuter rail, and bus routes across Greater Boston. But walkable access to a stop isn't uniform — the colored zones show how far you can walk from any transit stop in 5, 10, and 15 minutes.</p>
+        <div class="callout">
+          <span class="big">434,151</span>
+          <small>people live within a 15-min walk of a sampled transit stop</small>
+        </div>
+        <div class="tog-row" id="iso-togs">
+          <button class="tog on" data-min="all">All bands</button>
+          <button class="tog"    data-min="5">5 min</button>
+          <button class="tog"    data-min="10">10 min</button>
+          <button class="tog"    data-min="15">15 min</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 1: Demographics -->
+    <div class="step" data-step="1">
+      <div class="step-inner">
+        <div class="step-num">02 — Who Lives Here</div>
+        <h2>Income and poverty vary dramatically across the city</h2>
+        <p>Wealth clusters in Cambridge, Back Bay, and the inner suburbs. Lower-income tracts extend through Roxbury, Dorchester, Mattapan, Chelsea, and Lynn.</p>
+        <p>These same low-income areas tend to have the <em>highest</em> rates of transit commuting — people who need the T to get to work.</p>
+        <div class="callout blue">
+          <span class="big">27.7%</span>
+          <small>transit commute share in high-access, high-need tracts — vs 13% in low-access, high-need tracts</small>
+        </div>
+        <div class="tog-row" id="demo-togs">
+          <button class="tog on" data-field="income">Income</button>
+          <button class="tog"    data-field="poverty">Poverty rate</button>
+          <button class="tog"    data-field="transit">Transit commute %</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 2: Paradox (scatter) -->
+    <div class="step" data-step="2">
+      <div class="step-inner">
+        <div class="step-num">03 — The Paradox</div>
+        <h2>More transit doesn't mean more wealth</h2>
+        <p>If transit primarily served affluent commuters, we'd expect a strong positive link between station density and income. The data shows almost no such link.</p>
+        <div class="callout red">
+          <span class="big">r = +0.30</span>
+          <small>Higher station density correlates with <strong style="color:var(--text)">higher poverty</strong>, not lower</small>
+        </div>
+        <div class="callout">
+          <span class="big">r ≈ −0.01</span>
+          <small>Transit density has virtually no correlation with median household income</small>
+        </div>
+        <p>Each dot in the scatter plot is one census tract. The lower-right cluster — dense transit, lower income — represents the transit-dependent urban core.</p>
+      </div>
+    </div>
+
+    <!-- Step 3: Mismatch -->
+    <div class="step" data-step="3">
+      <div class="step-inner">
+        <div class="step-num">04 — The Mismatch</div>
+        <h2>Transit-dependent, but underserved</h2>
+        <p>The highlighted tracts have transit commuting in the <strong style="color:var(--text)">top quartile</strong>, but transit station density in the <strong style="color:var(--text)">bottom quartile</strong>.</p>
+        <p>These are communities where people rely on the T not because service is great — but because they have no other option.</p>
+        <div class="callout red">
+          <span class="big" id="mismatch-n">92</span>
+          <small>tracts flagged as transit-dependent but poorly served</small>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 4: Opportunity -->
+    <div class="step" data-step="4">
+      <div class="step-inner">
+        <div class="step-num">05 — The Opportunity</div>
+        <h2>Where transit-oriented development could matter most</h2>
+        <p>The MBTA Communities Act requires municipalities to zone for multi-family housing near transit. But not all TOD opportunities are equal.</p>
+        <p><span style="color:var(--green)">Green markers</span> show stations in high-need, underdeveloped areas — high poverty, lower income, and low building coverage within a ½-mile radius. These are the highest-leverage targets for <em>affordable</em> TOD.</p>
+        <div class="callout green">
+          <span class="big" id="tod-n">—</span>
+          <small>stations identified as priority TOD opportunity zones</small>
+        </div>
+        <p style="font-size:.8rem;color:var(--muted);margin-top:.5rem">Click a green marker to see its equity profile.</p>
+      </div>
+    </div>
+
+  </div><!-- /steps -->
+
+  <!-- Sticky vis panel -->
+  <div id="vis-panel">
+    <div id="map"></div>
+    <div id="chart-panel">
+      <svg id="scatter"></svg>
+    </div>
+    <div id="map-legend"></div>
+  </div>
+
+</div><!-- /scrolly -->
+
+<!-- ── CTA ────────────────────────────────────────────────── -->
+<section id="cta">
+  <h2>The data is clear. Now it's time to explore.</h2>
+  <p>Dig into every transit stop, census tract, and equity indicator with the full interactive dashboard.</p>
+  <a href="dashboard.html" class="cta-btn">Open the Dashboard →</a>
+</section>
+
+<!-- Scripts -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://unpkg.com/scrollama"></script>
+
+<script>
+// ── Constants ─────────────────────────────────────────────────────────────────
+const CENTER   = [42.315, -71.06];
+const ISO_CLR  = { 5: '#2ecc71', 10: '#f39c12', 15: '#e74c3c' };
+const DATA_DIR = 'outputs/';
+const EQ_DIR   = 'outputs/equity_analysis/';
+
+// ── State ─────────────────────────────────────────────────────────────────────
+let map, D = {};
+let lyr = { isos: {}, stops: null, census: null, mismatch: null, tod: null };
+let curStep = -1, demoField = 'income';
+
+// ── Data ──────────────────────────────────────────────────────────────────────
+async function loadAll() {
+  const load = url => fetch(url).then(r => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${url}`);
+    return r.json();
+  });
+  [D.stops, D.iso, D.typology, D.mismatch, D.tod] = await Promise.all([
+    load(DATA_DIR + 'transit_stops.geojson'),
+    load(DATA_DIR + 'walk_isochrones.geojson'),
+    load(EQ_DIR   + 'tract_typology.geojson'),
+    load(EQ_DIR   + 'transit_dependent_poorly_served.geojson'),
+    load(EQ_DIR   + 'tod_opportunity_stations.geojson'),
+  ]);
+}
+
+// ── Map init ──────────────────────────────────────────────────────────────────
+function initMap() {
+  map = L.map('map', {
+    center: CENTER, zoom: 11,
+    zoomControl: false,
+  });
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OSM &copy; CARTO', subdomains: 'abcd', maxZoom: 19
+  }).addTo(map);
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+}
+
+// ── Color scales ──────────────────────────────────────────────────────────────
+const scaleIncome  = d3.scaleSequential(d3.interpolateBlues).domain([30000, 200000]);
+const scalePoverty = d3.scaleSequential(d3.interpolateReds).domain([0, 45]);
+const scaleTransit = d3.scaleSequential(d3.interpolateGreens).domain([0, 50]);
+
+function tractColor(props, field) {
+  const map = { income: 'median_household_income', poverty: 'poverty_rate', transit: 'transit_commute_pct' };
+  const v = +props[map[field]];
+  if (isNaN(v) || v < 0) return '#222';
+  if (field === 'income')  return scaleIncome(Math.min(v, 200000));
+  if (field === 'poverty') return scalePoverty(Math.min(v, 45));
+  return scaleTransit(Math.min(v, 50));
+}
+
+// ── Layer helpers ─────────────────────────────────────────────────────────────
+function clearAll() {
+  Object.values(lyr.isos).forEach(l => map.removeLayer(l)); lyr.isos = {};
+  ['stops','census','mismatch','tod'].forEach(k => {
+    if (lyr[k]) { map.removeLayer(lyr[k]); lyr[k] = null; }
+  });
+}
+
+function addStops(op = .55) {
+  lyr.stops = L.geoJSON(D.stops, {
+    pointToLayer: (f, ll) => L.circleMarker(ll, {
+      radius: 3, fillColor: '#fff', color: 'transparent', fillOpacity: op
+    }),
+    onEachFeature: (f, ly) => ly.bindTooltip(f.properties.stop_name || 'Stop', { sticky: true })
+  }).addTo(map);
+}
+
+function addIsochrones(filter = 'all') {
+  [5, 10, 15].forEach(m => {
+    const feats = D.iso.features.filter(f =>
+      filter === 'all' || +f.properties.walk_minutes === m
+    );
+    if (feats.length === 0) return;
+    lyr.isos[m] = L.geoJSON({ type:'FeatureCollection', features: feats }, {
+      style: { fillColor: ISO_CLR[m], color: ISO_CLR[m], weight: .5, fillOpacity: .28 }
+    }).addTo(map);
+  });
+}
+
+function addCensus(field) {
+  lyr.census = L.geoJSON(D.typology, {
+    style: f => ({
+      fillColor: tractColor(f.properties, field),
+      color: 'rgba(255,255,255,.04)', weight: .4, fillOpacity: .78
+    }),
+    onEachFeature: (f, ly) => {
+      const p = f.properties;
+      const fmt = (v, pre='$', suf='') =>
+        isNaN(+v) ? 'N/A' : `${pre}${(+v).toLocaleString(undefined, {maximumFractionDigits:1})}${suf}`;
+      ly.bindTooltip(
+        `<strong>${p.NAMELSAD||'Tract'}</strong><br>
+         Income: ${fmt(p.median_household_income,'$','')}<br>
+         Poverty: ${fmt(p.poverty_rate,'','')}%<br>
+         Transit commute: ${fmt(p.transit_commute_pct,'','')}%`,
+        { sticky: true }
+      );
+    }
+  }).addTo(map);
+}
+
+function addMismatch() {
+  lyr.census = L.geoJSON(D.typology, {
+    style: { fillColor: '#1e2a3a', color: 'rgba(255,255,255,.03)', weight: .3, fillOpacity: .55 }
+  }).addTo(map);
+  lyr.mismatch = L.geoJSON(D.mismatch, {
+    style: { fillColor: '#e63946', color: '#ff6b7a', weight: 1, fillOpacity: .75 },
+    onEachFeature: (f, ly) => {
+      const p = f.properties;
+      ly.bindTooltip(
+        `<strong>Transit-dependent, underserved</strong><br>
+         Transit commute: ${(+p.transit_commute_pct||0).toFixed(1)}%<br>
+         Stations/km²: ${(+p.stations_per_km2||0).toFixed(2)}<br>
+         Poverty rate: ${(+p.poverty_rate||0).toFixed(1)}%`,
+        { sticky: true }
+      );
+    }
+  }).addTo(map);
+}
+
+function addTOD() {
+  lyr.census = L.geoJSON(D.typology, {
+    style: { fillColor: '#0f1a28', color: 'rgba(255,255,255,.04)', weight: .3, fillOpacity: .6 }
+  }).addTo(map);
+  lyr.tod = L.geoJSON(D.tod, {
+    pointToLayer: (f, ll) => {
+      const opp = f.properties.tod_opportunity;
+      return L.circleMarker(ll, {
+        radius:      opp ? 9 : 4,
+        fillColor:   opp ? '#4caf50' : '#666',
+        color:       opp ? '#2e7d32' : 'transparent',
+        weight:      opp ? 1.5 : 0,
+        fillOpacity: opp ? .9 : .4,
+      });
+    },
+    onEachFeature: (f, ly) => {
+      const p = f.properties;
+      if (!p.tod_opportunity) return;
+      const fmt = v => isNaN(+v) ? 'N/A' : (+v).toFixed(1);
+      ly.bindPopup(`
+        <div style="font-family:Inter,sans-serif">
+          <div style="color:#4caf50;font-weight:700;font-size:13px;margin-bottom:6px">TOD Opportunity Station</div>
+          <strong style="font-size:12px">${p.stop_name||'Station'}</strong><br><br>
+          <table style="font-size:11px;border-collapse:collapse">
+            <tr><td style="color:#7a8fa6;padding:1px 8px 1px 0">Poverty rate</td><td><strong>${fmt(p.poverty_rate_800m)}%</strong></td></tr>
+            <tr><td style="color:#7a8fa6;padding:1px 8px 1px 0">Median income</td><td><strong>$${Math.round(+p.median_income_800m||0).toLocaleString()}</strong></td></tr>
+            <tr><td style="color:#7a8fa6;padding:1px 8px 1px 0">Transit commute</td><td><strong>${fmt(p.transit_commute_pct_800m)}%</strong></td></tr>
+            <tr><td style="color:#7a8fa6;padding:1px 8px 1px 0">Building coverage</td><td><strong>${fmt(p.coverage_pct_400m)}%</strong></td></tr>
+          </table>
+        </div>`);
+    }
+  }).addTo(map);
+}
+
+// ── Legend ────────────────────────────────────────────────────────────────────
+const GRAD = {
+  income:  'linear-gradient(to right,#deebf7,#08306b)',
+  poverty: 'linear-gradient(to right,#fff5f0,#67000d)',
+  transit: 'linear-gradient(to right,#f7fcf5,#00441b)',
+};
+function showLegend(type) {
+  const el = document.getElementById('map-legend');
+  if (!type) { el.classList.remove('show'); return; }
+  el.classList.add('show');
+  if (type === 'iso') {
+    el.innerHTML = `<h4>Walk time to transit</h4>
+      ${[5,10,15].map(m => `<div class="leg-item">
+        <div class="leg-sw" style="background:${ISO_CLR[m]};opacity:.8"></div>${m}-min walk
+      </div>`).join('')}`;
+  } else if (type in GRAD) {
+    const labels = { income:'$30K — $200K+', poverty:'0% — 45%+', transit:'0% — 50%+' };
+    const titles = { income:'Median household income', poverty:'Poverty rate', transit:'Transit commute share' };
+    el.innerHTML = `<h4>${titles[type]}</h4>
+      <div class="leg-grad" style="background:${GRAD[type]}"></div>
+      <div class="leg-range"><span>${labels[type].split('—')[0].trim()}</span><span>${labels[type].split('—')[1].trim()}</span></div>`;
+  } else if (type === 'mismatch') {
+    el.innerHTML = `<h4>Transit access mismatch</h4>
+      <div class="leg-item"><div class="leg-sw" style="background:#e63946"></div>High use, low access</div>
+      <div class="leg-item"><div class="leg-sw" style="background:#1e2a3a"></div>Other tracts</div>`;
+  } else if (type === 'tod') {
+    el.innerHTML = `<h4>TOD opportunity</h4>
+      <div class="leg-item"><div class="leg-sw" style="background:#4caf50;border-radius:50%"></div>Priority station</div>
+      <div class="leg-item"><div class="leg-sw" style="background:#666;border-radius:50%"></div>Other stations</div>`;
+  }
+}
+
+// ── Step transitions ──────────────────────────────────────────────────────────
+function goToStep(i) {
+  if (i === curStep) return;
+  curStep = i;
+  document.querySelectorAll('.pdot').forEach((d, j) => d.classList.toggle('on', j === i));
+
+  const cp = document.getElementById('chart-panel');
+  clearAll();
+
+  switch (i) {
+    case 0:
+      cp.classList.remove('visible');
+      addIsochrones(); addStops(.5); showLegend('iso'); break;
+    case 1:
+      cp.classList.remove('visible');
+      addCensus(demoField); addStops(.25); showLegend(demoField); break;
+    case 2:
+      cp.classList.add('visible');
+      showLegend(null);
+      drawScatter(); break;
+    case 3:
+      cp.classList.remove('visible');
+      addMismatch(); addStops(.3); showLegend('mismatch'); break;
+    case 4:
+      cp.classList.remove('visible');
+      addTOD(); showLegend('tod'); break;
+  }
+}
+
+// ── D3 Scatter ────────────────────────────────────────────────────────────────
+function drawScatter() {
+  const panel  = document.getElementById('chart-panel');
+  const W      = panel.clientWidth;
+  const H      = panel.clientHeight;
+  const margin = { top: 48, right: 60, bottom: 64, left: 76 };
+  const w      = W - margin.left - margin.right;
+  const h      = H - margin.top - margin.bottom;
+
+  const svg = d3.select('#scatter').attr('width', W).attr('height', H);
+  svg.selectAll('*').remove();
+  const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+
+  // Data
+  const pts = D.typology.features.map(f => {
+    const p = f.properties;
+    return {
+      x:  +p.stations_per_km2 || 0,
+      y:  +p.median_household_income || 0,
+      pv: +p.poverty_rate || 0,
+      tc: +p.transit_commute_pct || 0,
+      id: p.NAMELSAD || p.GEOID || ''
+    };
+  }).filter(d => d.y > 5000);
+
+  const xMax  = d3.quantile(pts.map(d => d.x).sort(d3.ascending), 0.97) || 8;
+  const medX  = d3.median(pts, d => d.x);
+  const xScale = d3.scaleLinear().domain([0, xMax]).range([0, w]).nice();
+  const yScale = d3.scaleLinear().domain([15000, 230000]).range([h, 0]).nice();
+  const cScale = d3.scaleSequential(d3.interpolateYlOrRd).domain([0, 42]);
+
+  // Quadrant lines
+  const qx = xScale(medX), qy = yScale(d3.median(pts, d => d.y));
+  g.append('line').attr('class','q-line').attr('x1',qx).attr('x2',qx).attr('y1',0).attr('y2',h);
+  g.append('line').attr('class','q-line').attr('x1',0).attr('x2',w).attr('y1',qy).attr('y2',qy);
+
+  // Highlight bottom-right (high access, lower income) quadrant
+  g.append('rect')
+    .attr('x', qx).attr('y', qy)
+    .attr('width', w - qx).attr('height', h - qy)
+    .attr('fill', 'rgba(230,57,70,.07)')
+    .attr('stroke', 'rgba(230,57,70,.18)').attr('stroke-width', 1);
+
+  // Quadrant labels
+  const qlabels = [
+    [qx/2,        qy/2,        'Low access\nHigh income'],
+    [qx+(w-qx)/2, qy/2,        'High access\nHigh income'],
+    [qx/2,        qy+(h-qy)/2, 'Low access\nLow income'],
+    [qx+(w-qx)/2, qy+(h-qy)/2, 'High access\nLow income'],
+  ];
+  qlabels.forEach(([cx, cy, lbl]) => {
+    lbl.split('\n').forEach((line, li) => {
+      g.append('text').attr('class','q-label')
+        .attr('x', cx).attr('y', cy + li * 14)
+        .attr('text-anchor','middle').text(line);
+    });
+  });
+
+  // Axes
+  const xAxis = d3.axisBottom(xScale).ticks(5);
+  const yAxis = d3.axisLeft(yScale).ticks(6).tickFormat(d => '$'+(d/1000).toFixed(0)+'K');
+  g.append('g').attr('transform',`translate(0,${h})`).call(xAxis)
+    .call(ag => { ag.select('.domain').attr('class','axis-line'); ag.selectAll('.tick line').attr('stroke','rgba(255,255,255,.08)'); });
+  g.append('g').call(yAxis)
+    .call(ag => { ag.select('.domain').attr('class','axis-line'); ag.selectAll('.tick line').attr('stroke','rgba(255,255,255,.08)'); });
+
+  // Axis labels
+  g.append('text').attr('class','axis-label')
+    .attr('x', w/2).attr('y', h+48).attr('text-anchor','middle')
+    .attr('fill','var(--muted)').attr('font-size',11).attr('font-family','Inter,sans-serif')
+    .text('Transit stations per km²');
+  g.append('text').attr('class','axis-label')
+    .attr('transform','rotate(-90)').attr('x',-h/2).attr('y',-58)
+    .attr('text-anchor','middle')
+    .attr('fill','var(--muted)').attr('font-size',11).attr('font-family','Inter,sans-serif')
+    .text('Median household income');
+
+  // Chart title
+  svg.append('text').attr('class','chart-title')
+    .attr('x', margin.left + w/2).attr('y', 26)
+    .attr('text-anchor','middle')
+    .text('Transit Access vs. Household Income — Census Tracts');
+
+  // Correlation annotation
+  svg.append('text').attr('class','r-label')
+    .attr('x', margin.left + w).attr('y', 24)
+    .attr('text-anchor','end')
+    .text('r(access, poverty) = +0.30   r(access, income) = −0.01');
+
+  // Poverty color legend
+  const lgDefs = svg.append('defs').append('linearGradient').attr('id','pvg');
+  [[0,'#ffffcc'],[0.33,'#fe9929'],[0.67,'#d7301f'],[1,'#7f0000']].forEach(([o,c]) =>
+    lgDefs.append('stop').attr('offset', o).attr('stop-color', c));
+  const lgX = margin.left, lgY = H - 18;
+  svg.append('rect').attr('x',lgX).attr('y',lgY-10).attr('width',100).attr('height',7).attr('fill','url(#pvg)').attr('rx',2);
+  svg.append('text').attr('x',lgX).attr('y',lgY+4).attr('fill','var(--muted)').attr('font-size',9).attr('font-family','Inter,sans-serif').text('Low poverty');
+  svg.append('text').attr('x',lgX+100).attr('y',lgY+4).attr('text-anchor','end').attr('fill','var(--muted)').attr('font-size',9).attr('font-family','Inter,sans-serif').text('High poverty');
+
+  // Dots
+  const tip = document.getElementById('tip');
+  g.selectAll('.dot').data(pts).join('circle')
+    .attr('class','dot')
+    .attr('cx', d => xScale(Math.min(d.x, xMax)))
+    .attr('cy', d => yScale(d.y))
+    .attr('r', 4).attr('fill', d => cScale(d.pv))
+    .attr('opacity', .7)
+    .on('mouseover', (ev, d) => {
+      tip.style.display = 'block';
+      tip.style.left    = (ev.pageX + 14) + 'px';
+      tip.style.top     = (ev.pageY - 12) + 'px';
+      tip.innerHTML = `
+        <div class="tt-name">${d.id}</div>
+        <div class="tt-row">Income: <span>$${d.y.toLocaleString()}</span></div>
+        <div class="tt-row">Poverty: <span>${d.pv.toFixed(1)}%</span></div>
+        <div class="tt-row">Stations/km²: <span>${d.x.toFixed(2)}</span></div>
+        <div class="tt-row">Transit commute: <span>${d.tc.toFixed(1)}%</span></div>`;
+    })
+    .on('mousemove', ev => {
+      tip.style.left = (ev.pageX + 14) + 'px';
+      tip.style.top  = (ev.pageY - 12) + 'px';
+    })
+    .on('mouseout', () => tip.style.display = 'none');
+}
+
+// ── Toggle wiring ─────────────────────────────────────────────────────────────
+function initToggles() {
+  // Isochrone filter
+  document.querySelectorAll('#iso-togs .tog').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#iso-togs .tog').forEach(b => b.classList.remove('on'));
+      btn.classList.add('on');
+      Object.values(lyr.isos).forEach(l => map.removeLayer(l)); lyr.isos = {};
+      addIsochrones(btn.dataset.min);
+    });
+  });
+  // Demo field
+  document.querySelectorAll('#demo-togs .tog').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#demo-togs .tog').forEach(b => b.classList.remove('on'));
+      btn.classList.add('on');
+      demoField = btn.dataset.field;
+      if (lyr.census) { map.removeLayer(lyr.census); lyr.census = null; }
+      addCensus(demoField); showLegend(demoField);
+    });
+  });
+  // Progress dot clicks
+  document.querySelectorAll('.pdot').forEach(dot => {
+    dot.addEventListener('click', () => {
+      const steps = document.querySelectorAll('.step');
+      steps[+dot.dataset.i]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  });
+}
+
+// ── Scrollama ─────────────────────────────────────────────────────────────────
+function initScroller() {
+  const scroller = scrollama();
+  scroller.setup({ step: '.step', offset: 0.48 })
+    .onStepEnter(({ index }) => goToStep(index));
+  window.addEventListener('resize', scroller.resize);
+}
+
+// ── Fill dynamic counts ───────────────────────────────────────────────────────
+function fillStats() {
+  if (D.mismatch) {
+    const el = document.getElementById('mismatch-n');
+    if (el) el.textContent = D.mismatch.features.length;
+  }
+  if (D.tod) {
+    const el = document.getElementById('tod-n');
+    if (el) el.textContent = D.tod.features.filter(f => f.properties.tod_opportunity).length;
+  }
+}
+
+// ── Main ──────────────────────────────────────────────────────────────────────
+async function main() {
+  try {
+    await loadAll();
+  } catch (e) {
+    document.getElementById('loader').innerHTML =
+      `<div style="text-align:center;padding:2rem;max-width:440px">
+        <div style="font-family:Barlow Condensed,sans-serif;font-size:1.5rem;font-weight:700;margin-bottom:1rem">Data could not be loaded</div>
+        <p style="color:#7a8fa6;line-height:1.6;font-size:.9rem">
+          These files must be served over HTTP, not opened directly from the filesystem.
+          Run a local server from the <code style="background:#1a2235;padding:2px 6px;border-radius:4px">fp1/</code> directory:
+        </p>
+        <pre style="background:#1a2235;padding:.9rem 1.2rem;border-radius:8px;margin-top:1rem;font-size:.85rem;color:#f55a00">python3 -m http.server 8000</pre>
+        <p style="color:#7a8fa6;margin-top:.75rem;font-size:.85rem">Then open <strong>http://localhost:8000/scrolly.html</strong></p>
+      </div>`;
+    return;
+  }
+
+  const loader = document.getElementById('loader');
+  loader.style.opacity = '0';
+  setTimeout(() => loader.style.display = 'none', 400);
+
+  initMap();
+  fillStats();
+  initToggles();
+  setTimeout(() => { initScroller(); goToStep(0); }, 300);
+}
+
+document.addEventListener('DOMContentLoaded', main);
+</script>
+</body>
+</html>

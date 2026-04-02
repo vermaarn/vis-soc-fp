@@ -1,0 +1,15 @@
+*.json
+*.csv
+*.txt
+*.geojson
+*.json.gz
+*.csv.gz
+*.txt.gz
+*.geojson.gz
+*.json.bz2
+*.csv.bz2
+*.txt.bz2
+*.geojson.bz2
+*.png
+.DS_Store
+*.zip

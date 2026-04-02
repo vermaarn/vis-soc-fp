@@ -1,0 +1,1514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Transit Trap — Boston Housing & Transit Equity</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700;8..60,900&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+:root {
+  --bg:       #0a0e17;
+  --surface:  #111827;
+  --card:     #1a2236;
+  --border:   #2a3650;
+  --text:     #e8edf5;
+  --muted:    #7a8fa6;
+  --dim:      #4a5568;
+  /* MBTA-anchored palette */
+  --accent:   #ED8B00;  /* Orange Line */
+  --red:      #DA291C;  /* Red Line — unaffordable / burdened */
+  --gold:     #ED8B00;  /* Orange Line — warning / highlight */
+  --green:    #00843D;  /* Green Line — affordable / good */
+  --blue:     #003DA5;  /* Blue Line — transit info only */
+  --purple:   #80276C;  /* Commuter Rail */
+  --silver:   #7C878E;  /* Silver Line — neutral reference */
+  --serif:    'Source Serif 4', Georgia, serif;
+  --sans:     'Inter', system-ui, sans-serif;
+  --mono:     'JetBrains Mono', monospace;
+}
+
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; font-size: 16px; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  overflow-x: hidden;
+  line-height: 1.6;
+}
+
+/* ── Hero ── */
+.hero {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2rem;
+  position: relative;
+  overflow: hidden;
+}
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 80%, rgba(237,139,0,0.08) 0%, transparent 60%);
+}
+.hero-kicker {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 1.5rem;
+  opacity: 0;
+  animation: fadeUp 0.8s 0.3s forwards;
+}
+.hero h1 {
+  font-family: var(--serif);
+  font-size: clamp(2.8rem, 7vw, 5.5rem);
+  font-weight: 900;
+  line-height: 1.05;
+  margin-bottom: 1.5rem;
+  opacity: 0;
+  animation: fadeUp 0.8s 0.5s forwards;
+}
+.hero h1 span { color: var(--accent); }
+.hero-sub {
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  color: var(--muted);
+  max-width: 640px;
+  line-height: 1.7;
+  opacity: 0;
+  animation: fadeUp 0.8s 0.7s forwards;
+}
+.hero-scroll {
+  position: absolute;
+  bottom: 2.5rem;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--dim);
+  opacity: 0;
+  animation: fadeUp 0.8s 1s forwards;
+}
+.hero-scroll::after {
+  content: '';
+  display: block;
+  width: 1px;
+  height: 40px;
+  background: linear-gradient(var(--dim), transparent);
+  margin: 0.8rem auto 0;
+  animation: pulse 2s infinite;
+}
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes pulse {
+  0%, 100% { opacity: 0.3; }
+  50%      { opacity: 1; }
+}
+
+/* ── Scrolly Sections ── */
+.scrolly-section {
+  position: relative;
+  display: flex;
+  min-height: 100vh;
+}
+.scrolly-figure {
+  position: sticky;
+  top: 0;
+  width: 55%;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  overflow: hidden;
+}
+.scrolly-figure img {
+  max-width: 100%;
+  max-height: 85vh;
+  object-fit: contain;
+  border-radius: 8px;
+  opacity: 0;
+  transform: scale(0.95);
+  transition: opacity 0.6s, transform 0.6s;
+}
+.scrolly-figure img.visible {
+  opacity: 1;
+  transform: scale(1);
+}
+.scrolly-steps {
+  width: 45%;
+  padding: 0 3rem;
+}
+.scrolly-step {
+  min-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 3rem 0;
+  opacity: 0.15;
+  transition: opacity 0.5s;
+}
+.scrolly-step.is-active { opacity: 1; }
+
+.step-number {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 0.75rem;
+}
+.step-title {
+  font-family: var(--serif);
+  font-size: clamp(1.6rem, 3vw, 2.4rem);
+  font-weight: 700;
+  line-height: 1.15;
+  margin-bottom: 1.25rem;
+}
+.step-body {
+  font-size: 1.05rem;
+  color: var(--muted);
+  line-height: 1.8;
+  max-width: 520px;
+}
+.step-body strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ── Stat Callouts ── */
+.stat-row {
+  display: flex;
+  gap: 1.5rem;
+  margin: 1.5rem 0;
+  flex-wrap: wrap;
+}
+.stat-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  min-width: 140px;
+  flex: 1;
+}
+.stat-value {
+  font-family: var(--mono);
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--accent);
+  line-height: 1.2;
+}
+.stat-value.green  { color: var(--green); }
+.stat-value.red    { color: var(--red); }
+.stat-value.gold   { color: var(--gold); }
+.stat-value.blue   { color: var(--blue); }
+.stat-value.purple { color: var(--purple); }
+.stat-value.silver { color: var(--silver); }
+.stat-label {
+  font-size: 0.78rem;
+  color: var(--dim);
+  margin-top: 0.25rem;
+  line-height: 1.3;
+}
+
+/* ── Dividers ── */
+.section-divider {
+  height: 30vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.divider-line {
+  width: 60px;
+  height: 1px;
+  background: var(--border);
+}
+
+/* ── Inline mini-chart (affordability) ── */
+.mini-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 60px;
+  margin: 1.5rem 0;
+}
+.mini-bar {
+  flex: 1;
+  border-radius: 3px 3px 0 0;
+  position: relative;
+  transition: height 1s ease-out;
+}
+.mini-bar-label {
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.55rem;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.mini-bar-val {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.6rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+/* ── Dashboard Section ── */
+#dashboard-section {
+  background: var(--surface);
+  min-height: 100vh;
+  padding: 4rem 2rem;
+}
+.dash-header {
+  text-align: center;
+  margin-bottom: 2.5rem;
+}
+.dash-header h2 {
+  font-family: var(--serif);
+  font-size: clamp(1.8rem, 4vw, 3rem);
+  font-weight: 700;
+  margin-bottom: 0.75rem;
+}
+.dash-header p {
+  color: var(--muted);
+  max-width: 700px;
+  margin: 0 auto;
+  font-size: 1.05rem;
+}
+.dash-controls {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-bottom: 1.5rem;
+}
+.dash-btn {
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.55rem 1.2rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.dash-btn:hover { border-color: var(--accent); color: var(--accent); }
+.dash-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+.dash-select {
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  padding: 0.55rem 1rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237a8fa6' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.6rem center;
+  padding-right: 2rem;
+}
+
+#map-container {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  position: relative;
+}
+#map {
+  height: 65vh;
+  min-height: 480px;
+  background: var(--bg);
+}
+.map-legend {
+  position: absolute;
+  bottom: 20px;
+  left: 16px;
+  background: rgba(17,24,39,0.92);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  z-index: 800;
+  font-size: 0.75rem;
+  color: var(--muted);
+  min-width: 180px;
+}
+.map-legend h4 {
+  color: var(--text);
+  font-size: 0.8rem;
+  margin-bottom: 6px;
+}
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+.legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.map-info-panel {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 280px;
+  background: rgba(17,24,39,0.92);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  z-index: 800;
+  font-size: 0.82rem;
+  color: var(--muted);
+  display: none;
+}
+.map-info-panel h4 {
+  color: var(--text);
+  font-size: 0.95rem;
+  margin-bottom: 8px;
+}
+.map-info-panel .info-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.map-info-panel .info-row:last-child { border-bottom: none; }
+.map-info-panel .info-val {
+  color: var(--text);
+  font-weight: 600;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+/* ── Closing ── */
+.closing {
+  text-align: center;
+  padding: 6rem 2rem;
+  max-width: 700px;
+  margin: 0 auto;
+}
+.closing h2 {
+  font-family: var(--serif);
+  font-size: clamp(1.6rem, 3.5vw, 2.5rem);
+  font-weight: 700;
+  margin-bottom: 1.25rem;
+}
+.closing p {
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1.8;
+  margin-bottom: 1rem;
+}
+.source-note {
+  font-size: 0.75rem;
+  color: var(--dim);
+  line-height: 1.6;
+  max-width: 800px;
+  margin: 3rem auto 0;
+  padding-top: 2rem;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+
+/* ── Anthropographics ── */
+.isotype {
+  margin: 1.5rem 0;
+  padding: 1rem 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.isotype-label {
+  font-family: var(--mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 0.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.isotype-label .iso-val {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.isotype-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.isotype-grid .p-icon {
+  width: 16px;
+  height: 24px;
+  transition: opacity 0.3s, transform 0.3s;
+}
+.isotype-grid .p-icon path { transition: fill 0.4s; }
+.isotype-grid .p-icon.burdened path { fill: var(--red); }
+.isotype-grid .p-icon.ok path { fill: #2a3650; opacity: 0.5; }
+.isotype-grid .p-icon.high-wage path { fill: var(--green); }
+.isotype-grid .p-icon.low-wage path { fill: var(--red); }
+.isotype-grid .p-icon.mid-wage path { fill: var(--gold); }
+.isotype-grid .p-icon.service path { fill: var(--accent); }
+.isotype-grid .p-icon.resident path { fill: var(--blue); }
+.isotype-grid .p-icon.invisible path { fill: var(--dim); opacity: 0.25; }
+.isotype-pair {
+  display: flex;
+  gap: 1.5rem;
+}
+.isotype-pair .isotype { flex: 1; }
+.isotype-compare {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+}
+.isotype-compare .bracket {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--dim);
+  writing-mode: vertical-lr;
+  text-orientation: mixed;
+  letter-spacing: 0;
+}
+.isotype-note {
+  font-size: 0.7rem;
+  color: var(--dim);
+  margin-top: 0.5rem;
+  text-align: center;
+}
+
+/* workforce row */
+.workforce-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin: 1.5rem 0 0.5rem;
+}
+.workforce-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.workforce-figure .wf-icon {
+  width: 28px;
+  height: 42px;
+}
+.workforce-figure .wf-label {
+  font-size: 0.55rem;
+  color: var(--dim);
+  text-align: center;
+  line-height: 1.1;
+  max-width: 40px;
+}
+
+/* commute flow */
+.commute-flow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1.5rem 0;
+  padding: 1rem 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.flow-zone {
+  flex: 1;
+  text-align: center;
+}
+.flow-zone-label {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 0.4rem;
+}
+.flow-icons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+}
+.flow-icons .p-icon { width: 14px; height: 21px; }
+.flow-arrow {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  color: var(--accent);
+}
+.flow-arrow-line {
+  width: 50px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--accent), transparent);
+  position: relative;
+}
+.flow-arrow-line::after {
+  content: '→';
+  position: absolute;
+  right: -10px;
+  top: -9px;
+  font-size: 1rem;
+  color: var(--accent);
+}
+.flow-arrow-label {
+  font-family: var(--mono);
+  font-size: 0.55rem;
+  color: var(--dim);
+}
+
+/* housing row */
+.housing-row {
+  display: flex;
+  gap: 3px;
+  margin: 1.2rem 0;
+  align-items: flex-end;
+}
+.house-icon {
+  width: 24px;
+  height: 28px;
+  transition: all 0.4s;
+}
+.house-icon.affordable path { fill: var(--green); }
+.house-icon.market path { fill: var(--border); }
+
+/* animation: stagger entrance */
+.isotype[data-animated="false"] .p-icon,
+.commute-flow[data-animated="false"] .p-icon {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.isotype[data-animated="true"] .p-icon,
+.commute-flow[data-animated="true"] .p-icon {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* ── Responsive ── */
+@media (max-width: 900px) {
+  .scrolly-section { flex-direction: column; }
+  .scrolly-figure { width: 100%; height: 50vh; position: relative; }
+  .scrolly-steps { width: 100%; padding: 0 1.5rem; }
+  .scrolly-step { min-height: 60vh; }
+  .stat-row { flex-direction: column; }
+  .isotype-pair { flex-direction: column; }
+  .commute-flow { flex-direction: column; }
+  .flow-arrow { transform: rotate(90deg); }
+}
+
+/* ── Leaflet overrides ── */
+.leaflet-container { font-family: var(--sans); }
+.leaflet-popup-content-wrapper {
+  background: var(--card);
+  color: var(--text);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+}
+.leaflet-popup-content { font-size: 0.82rem; line-height: 1.5; margin: 12px 14px; }
+.leaflet-popup-content strong { color: var(--accent); }
+.leaflet-popup-tip { background: var(--card); }
+.leaflet-control-zoom a {
+  background: var(--card) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+</style>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════════════════
+     HERO
+     ════════════════════════════════════════════════════════ -->
+<section class="hero">
+  <p class="hero-kicker">A data investigation into Massachusetts transit & housing</p>
+  <h1>The <span>Transit Trap</span></h1>
+  <p class="hero-sub">
+    We are told that living near transit is the key to a modern, efficient life.
+    It's supposed to save time, reduce costs, and connect us to opportunity.
+    But for a specific group of people, this promise has become a trap.
+  </p>
+  <div class="hero-scroll">Scroll to explore</div>
+</section>
+
+<!-- ════════════════════════════════════════════════════════
+     SECTION 1 — The Promise
+     ════════════════════════════════════════════════════════ -->
+<section class="scrolly-section" id="s1">
+  <div class="scrolly-figure">
+    <img src="outputs/09_scrolly_transit_map.png" alt="MBTA Transit Map" data-section="1">
+  </div>
+  <div class="scrolly-steps">
+    <div class="scrolly-step" data-step="1a">
+      <div class="step-number">Chapter 01</div>
+      <div class="step-title">The Promise of the "Transit Life"</div>
+      <div class="step-body">
+        <p>Boston's "T" is the oldest subway system in America, carrying
+        over a million riders each day. Across the region, <strong>Transit-Oriented
+        Development</strong> is the mantra: build near stations, and good things follow.</p>
+        <p style="margin-top:1rem">The promise is simple — live near a train, and you
+        save time, cut costs, and connect to opportunity.</p>
+      </div>
+    </div>
+    <div class="scrolly-step" data-step="1b">
+      <div class="step-number">The Transit-Dependent Six</div>
+      <div class="step-title">But six communities tell a different story</div>
+      <div class="step-body">
+        <p>These municipalities have <strong>high transit ridership</strong> not by choice,
+        but by necessity. Low incomes, few alternatives, and deep dependence on a system
+        that wasn't built for them.</p>
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-value red">Chelsea</div>
+            <div class="stat-label">20.3% transit · $72k median</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value red">Everett</div>
+            <div class="stat-label">17.4% transit · $80k median</div>
+          </div>
+        </div>
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-value red">Lynn</div>
+            <div class="stat-label">7.3% transit · $75k median</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value purple">Sunderland</div>
+            <div class="stat-label">8.6% transit · $61k median</div>
+          </div>
+        </div>
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-value purple">Amherst</div>
+            <div class="stat-label">8.2% transit · $66k median</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value silver">Cheshire</div>
+            <div class="stat-label">5.4% transit · $72k median</div>
+          </div>
+        </div>
+        <p style="margin-top:1rem; font-size:0.85rem; color:var(--dim)">
+          Sunderland &amp; Amherst are western MA college towns served by PVTA buses, not MBTA rail.
+          Chelsea, Everett, and Lynn are the clearest Greater Boston examples.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"><div class="divider-line"></div></div>
+
+<!-- ════════════════════════════════════════════════════════
+     SECTION 2 — The 19-Point Penalty
+     ════════════════════════════════════════════════════════ -->
+<section class="scrolly-section" id="s2">
+  <div class="scrolly-figure">
+    <img src="outputs/middle_income_squeeze.png" alt="Middle Income Squeeze" data-section="2">
+  </div>
+  <div class="scrolly-steps">
+    <div class="scrolly-step" data-step="2a">
+      <div class="step-number">Chapter 02</div>
+      <div class="step-title">The 19-Point Penalty</div>
+      <div class="step-body">
+        <p>If you earn between <strong>$50,000 and $75,000</strong>, living near the T
+        isn't a luxury — it's a crisis.</p>
+        <p style="margin-top:1rem">The "transit premium" hits the middle class hardest.
+        The poorest are crushed regardless of where they live. But for
+        middle earners trying to do the right thing? The penalty is brutal.</p>
+      </div>
+    </div>
+    <div class="scrolly-step" data-step="2b">
+      <div class="step-number">The Numbers</div>
+      <div class="step-title">66% vs 47%</div>
+      <div class="step-body">
+        <p>Among renters earning $50–75k:</p>
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-value red">66%</div>
+            <div class="stat-label">Cost-burdened<br>near transit</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value silver">47%</div>
+            <div class="stat-label">Cost-burdened<br>far from transit</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value gold">+19 pts</div>
+            <div class="stat-label">The transit<br>penalty</div>
+          </div>
+        </div>
+
+        <div class="isotype-pair">
+          <div class="isotype" data-animated="false" id="iso-near">
+            <div class="isotype-label">
+              <span>Near Transit</span>
+              <span class="iso-val" style="color:var(--red)">66 / 100</span>
+            </div>
+            <div class="isotype-grid" id="iso-near-grid"></div>
+          </div>
+          <div class="isotype" data-animated="false" id="iso-far">
+            <div class="isotype-label">
+              <span>Far from Transit</span>
+              <span class="iso-val" style="color:var(--silver)">47 / 100</span>
+            </div>
+            <div class="isotype-grid" id="iso-far-grid"></div>
+          </div>
+        </div>
+        <div class="isotype-note">Each figure = 1 renter household · Colored = paying &gt;30% of income on rent</div>
+
+        <p style="margin-top:1rem">
+          <strong>Cost-burdened</strong> means paying more than 30% of income on rent.
+          At these income levels, that's the difference between saving for
+          a future and falling behind every month.
+        </p>
+        <p style="margin-top:0.75rem; font-size:0.85rem; color:var(--dim)">
+          Source: ACS S2503 (Financial Characteristics), 5-year estimates 2019–2023.
+          "Near transit" = municipality avg ≤1 mi to station. "Far" = >3 mi.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"><div class="divider-line"></div></div>
+
+<!-- ════════════════════════════════════════════════════════
+     SECTION 3 — The Time Tax & Job Mismatch
+     ════════════════════════════════════════════════════════ -->
+<section class="scrolly-section" id="s3">
+  <div class="scrolly-figure">
+    <img src="outputs/10_scrolly_commute_race.png" alt="Commute Time Comparison" data-section="3a" class="fig-3a">
+    <img src="outputs/05_job_wage_mismatch.png" alt="Job Wage Mismatch" data-section="3b" class="fig-3b" style="position:absolute">
+    <img src="outputs/11_scrolly_job_heatmap.png" alt="Job Heatmap" data-section="3c" class="fig-3c" style="position:absolute">
+  </div>
+  <div class="scrolly-steps">
+    <div class="scrolly-step" data-step="3a">
+      <div class="step-number">Chapter 03</div>
+      <div class="step-title">The "Time Tax"</div>
+      <div class="step-body">
+        <p>You'd expect that paying more to live near the station would at least
+        mean a shorter commute. <strong>It doesn't.</strong></p>
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-value red">31.7 min</div>
+            <div class="stat-label">Transit rider<br>avg commute</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value silver">28.1 min</div>
+            <div class="stat-label">Driver<br>avg commute</div>
+          </div>
+        </div>
+        <p style="margin-top:1rem">Transit riders pay more to live near stations
+        <em>and</em> spend more time commuting. The system was built for the
+        9-to-5 downtown professional, not the essential worker.</p>
+      </div>
+    </div>
+    <div class="scrolly-step" data-step="3b">
+      <div class="step-number">The Mismatch</div>
+      <div class="step-title">The jobs near transit aren't for them</div>
+      <div class="step-body">
+        <p><strong>70% of jobs</strong> in high-transit areas pay over $40k/year.
+        Finance, tech, and professional services cluster around the T stops.</p>
+
+        <div class="isotype" data-animated="false" id="iso-jobs">
+          <div class="isotype-label">
+            <span>For every 10 jobs near transit</span>
+          </div>
+          <div class="isotype-grid" id="iso-jobs-grid" style="gap:6px; justify-content:center"></div>
+          <div class="isotype-note">
+            <span style="color:var(--green)">■</span> High-wage ($40k+) &nbsp;
+            <span style="color:var(--gold)">■</span> Mid-wage &nbsp;
+            <span style="color:var(--red)">■</span> Low-wage (≤$15k)
+          </div>
+        </div>
+
+        <p style="margin-top:1rem">Meanwhile, the <strong>retail and food service
+        jobs</strong> that lower-income workers actually hold are scattered into
+        car-dependent suburbs — forcing a "reverse commute" that transit doesn't support.</p>
+      </div>
+    </div>
+    <div class="scrolly-step" data-step="3c">
+      <div class="step-number">The Geography</div>
+      <div class="step-title">High-wage downtown, low-wage everywhere else</div>
+      <div class="step-body">
+        <p>The map tells the story. <strong>High-wage jobs</strong> (left panel)
+        form a tight, hot cluster around downtown Boston and the T stops.
+        <strong>Low-wage jobs</strong> (right panel) are spread thinly into the
+        suburbs where there is no rail.</p>
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-value green">70.1%</div>
+            <div class="stat-label">High-wage jobs<br>near transit</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value gold">59.1%</div>
+            <div class="stat-label">High-wage jobs<br>far from transit</div>
+          </div>
+        </div>
+        <p style="margin-top:0.75rem; font-size:0.85rem; color:var(--dim)">
+          Source: LEHD LODES WAC (2022) — actual jobs at census block level.
+          High-wage = >$40k/year. "High-transit" = tracts with ≥10% transit commuters.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"><div class="divider-line"></div></div>
+
+<!-- ════════════════════════════════════════════════════════
+     SECTION 4 — The Wealthy Neighborhood Mismatch
+     ════════════════════════════════════════════════════════ -->
+<section class="scrolly-section" id="s4">
+  <div class="scrolly-figure">
+    <img src="outputs/07_wealthy_area_low_wage_jobs.png" alt="Wealthy Area Mismatch" data-section="4">
+  </div>
+  <div class="scrolly-steps">
+    <div class="scrolly-step" data-step="4a">
+      <div class="step-number">Chapter 04</div>
+      <div class="step-title">The Wealthy Neighborhood Mismatch</div>
+      <div class="step-body">
+        <p>Here is where the injustice becomes undeniable.</p>
+        <p style="margin-top:1rem">Each <strong style="color:var(--gold)">gold dot</strong> on the chart is
+        a census tract where the median household income exceeds $100,000 — yet
+        more than a quarter of the jobs there are low-wage.</p>
+      </div>
+    </div>
+    <div class="scrolly-step" data-step="4b">
+      <div class="step-number">The Service Deserts</div>
+      <div class="step-title">176 neighborhoods served by workers who can't afford them</div>
+      <div class="step-body">
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-value gold">176</div>
+            <div class="stat-label">Mismatch tracts</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value red">62,971</div>
+            <div class="stat-label">Low-wage jobs in<br>$100k+ neighborhoods</div>
+          </div>
+        </div>
+        <p style="margin-top:1rem">These wealthy enclaves rely on retail clerks, home
+        health aides, and restaurant workers who are <strong>economically barred
+        from living nearby</strong>. They commute from afar to serve communities
+        they can't afford to enter.</p>
+
+        <div class="commute-flow" data-animated="false" id="commute-flow">
+          <div class="flow-zone">
+            <div class="flow-zone-label">Where workers live</div>
+            <div class="flow-icons" id="flow-live"></div>
+            <div style="font-family:var(--mono);font-size:0.6rem;color:var(--dim);margin-top:0.3rem">
+              Chelsea · Everett · Lynn
+            </div>
+          </div>
+          <div class="flow-arrow">
+            <div class="flow-arrow-line"></div>
+            <div class="flow-arrow-label">Avg 38 min</div>
+          </div>
+          <div class="flow-zone">
+            <div class="flow-zone-label">Where they work</div>
+            <div class="flow-icons" id="flow-work"></div>
+            <div style="font-family:var(--mono);font-size:0.6rem;color:var(--dim);margin-top:0.3rem">
+              $100k+ Neighborhoods
+            </div>
+          </div>
+        </div>
+        <div class="isotype-note">Each figure = ~3,000 low-wage workers commuting into wealthy tracts</div>
+
+        <p style="margin-top:1rem">We have created "service deserts" where the people
+        who keep the neighborhood running have no path to live there.</p>
+        <p style="margin-top:0.75rem; font-size:0.85rem; color:var(--dim)">
+          LODES measures jobs <em>located</em> in a tract. ACS measures people <em>living</em> there.
+          That mismatch is the whole point — different populations, same geography.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"><div class="divider-line"></div></div>
+
+<!-- ════════════════════════════════════════════════════════
+     SECTION 5 — The New Development Mirage
+     ════════════════════════════════════════════════════════ -->
+<section class="scrolly-section" id="s5">
+  <div class="scrolly-figure">
+    <img src="outputs/06_massbuilds_affordability_trend.png" alt="Affordability Trend" data-section="5a" class="fig-5a">
+    <img src="outputs/08_transit_adjacent_development.png" alt="Transit Adjacent Development" data-section="5b" class="fig-5b" style="position:absolute">
+  </div>
+  <div class="scrolly-steps">
+    <div class="scrolly-step" data-step="5a">
+      <div class="step-number">Chapter 05</div>
+      <div class="step-title">The New Development Mirage</div>
+      <div class="step-body">
+        <p>We see the cranes. The "Now Leasing" signs. The glass towers rising
+        next to every T stop. Surely the market is solving the problem?</p>
+        <p style="margin-top:1rem"><strong>It's not.</strong></p>
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-value green">37%</div>
+            <div class="stat-label">Affordable share<br>2019 (peak)</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value red">14%</div>
+            <div class="stat-label">Affordable share<br>2026 (today)</div>
+          </div>
+        </div>
+        <div class="isotype" data-animated="false" id="iso-housing-2019" style="margin-top:1rem">
+          <div class="isotype-label">
+            <span>New units built · 2019</span>
+            <span class="iso-val" style="color:var(--green)">37% affordable</span>
+          </div>
+          <div class="isotype-grid" id="iso-housing-2019-grid" style="gap:3px"></div>
+        </div>
+        <div class="isotype" data-animated="false" id="iso-housing-2026">
+          <div class="isotype-label">
+            <span>New units built · 2026</span>
+            <span class="iso-val" style="color:var(--red)">14% affordable</span>
+          </div>
+          <div class="isotype-grid" id="iso-housing-2026-grid" style="gap:3px"></div>
+        </div>
+        <div class="isotype-note">
+          Each house = ~2% of new units &nbsp;·&nbsp;
+          <span style="color:var(--green)">■</span> Affordable &nbsp;
+          <span style="color:var(--border)">■</span> Market-rate
+        </div>
+
+        <p style="margin-top:1rem">
+          New development affordability has <strong>cratered</strong>. We're building more
+          units than ever, but they're targeted at the high-wage downtown workers,
+          not the people the system is failing.
+        </p>
+      </div>
+    </div>
+    <div class="scrolly-step" data-step="5b">
+      <div class="step-number">Proximity ≠ Affordability</div>
+      <div class="step-title">51% of new units are near rail — but not affordable</div>
+      <div class="step-body">
+        <p>Half of all new housing development is within 0.5 miles of a rail station.
+        Transit-adjacent projects average <strong>96 units</strong> vs 65 further away —
+        bigger developments, but not more affordable ones.</p>
+        <div class="stat-row">
+          <div class="stat-card">
+            <div class="stat-value">96</div>
+            <div class="stat-label">Avg units/project<br>near transit</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value">65</div>
+            <div class="stat-label">Avg units/project<br>far from transit</div>
+          </div>
+        </div>
+        <p style="margin-top:1rem">The squeeze on middle earners is tightening because
+        new inventory is targeted almost exclusively at the high-wage cluster near the T.</p>
+        <p style="margin-top:0.75rem; font-size:0.85rem; color:var(--dim)">
+          Source: MassBuilds (March 2026, MAPC) — 6,447 projects, 334k units.
+          Distance via haversine to nearest MBTA rail station.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"><div class="divider-line"></div></div>
+
+<!-- ════════════════════════════════════════════════════════
+     SECTION 6 — The Dashboard
+     ════════════════════════════════════════════════════════ -->
+<section id="dashboard-section">
+  <div class="dash-header">
+    <p class="hero-kicker" style="opacity:1; animation:none; margin-bottom:0.75rem">Chapter 06 — The Call to Action</p>
+    <h2>Where Should We Build?</h2>
+    <p>Explore the map to see where transit, jobs, and housing development intersect.
+    Find the gaps. Identify where your community needs to grow.</p>
+  </div>
+
+  <div class="dash-controls">
+    <button class="dash-btn active" data-layer="transit" onclick="toggleLayer('transit', this)">Transit Stops</button>
+    <button class="dash-btn active" data-layer="devs" onclick="toggleLayer('devs', this)">Developments</button>
+    <button class="dash-btn" data-layer="jobs" onclick="toggleLayer('jobs', this)">Job Locations</button>
+    <button class="dash-btn" data-layer="mismatch" onclick="toggleLayer('mismatch', this)">Mismatch Zones</button>
+    <select class="dash-select" id="jobFilter" onchange="filterJobs(this.value)">
+      <option value="all">All Job Types</option>
+      <option value="Retail">Retail</option>
+      <option value="Food/Accommodation">Food &amp; Accommodation</option>
+      <option value="Healthcare">Healthcare</option>
+      <option value="Education">Education</option>
+      <option value="Finance">Finance</option>
+      <option value="Professional/Technical">Professional/Technical</option>
+    </select>
+  </div>
+
+  <div id="map-container">
+    <div id="map"></div>
+    <div class="map-legend" id="map-legend">
+      <h4>Legend</h4>
+      <div class="legend-item"><div class="legend-dot" style="background:#003DA5"></div> Transit Stops</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#00843D"></div> Affordable Dev (≥20%)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#DA291C"></div> Market-Rate Dev</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#ED8B00; opacity:0.7"></div> Job Concentration</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#ED8B00; border: 2px solid #DA291C"></div> Mismatch Zone</div>
+    </div>
+    <div class="map-info-panel" id="info-panel">
+      <h4 id="info-title">—</h4>
+      <div id="info-content"></div>
+    </div>
+  </div>
+
+  <div class="closing">
+    <h2 style="margin-top:3rem">The data shows the gap.<br>The map shows the solution.</h2>
+    <p>We need to build where the jobs are, <strong>for the people who actually do them</strong>.
+    The retail workers. The home health aides. The restaurant staff.
+    The people who keep our neighborhoods running but can't afford to live in them.</p>
+    <p>Explore the map above to see where your community needs to grow.
+    Toggle the <strong>Mismatch Zones</strong> to see where the need is greatest.
+    Select a job type to see the distance between those workers and affordable housing.</p>
+  </div>
+
+  <div class="source-note">
+    <strong>Data Sources:</strong> ACS 5-Year Estimates (2019–2023) DP03 &amp; S2503 ·
+    LEHD LODES WAC (2022) · MassBuilds (March 2026, MAPC) ·
+    MBTA GTFS (March 2026) · All analysis at census tract or county subdivision level for Massachusetts.
+    <br>Built with Leaflet, Scrollama-style observation, and open data.
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════════
+     SCRIPTS
+     ════════════════════════════════════════════════════════ -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── Anthropographic helpers ──────────────────────────────
+const PERSON_SVG = `<svg class="p-icon" viewBox="0 0 16 24" xmlns="http://www.w3.org/2000/svg">
+  <path d="M8 0a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm-3 8h6a2 2 0 0 1 2 2v5a1 1 0 0 1-1 1h-1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7H4a1 1 0 0 1-1-1v-5a2 2 0 0 1 2-2z"/>
+</svg>`;
+
+const HOUSE_SVG = `<svg class="house-icon" viewBox="0 0 24 28" xmlns="http://www.w3.org/2000/svg">
+  <path d="M12 2L1 12h3v14h16V12h3L12 2zm-3 22v-7h6v7H9z"/>
+</svg>`;
+
+function personIcon(cls) {
+  const wrapper = document.createElement('span');
+  wrapper.innerHTML = PERSON_SVG;
+  const svg = wrapper.firstElementChild;
+  svg.classList.add(cls);
+  return svg;
+}
+
+function houseIcon(cls) {
+  const wrapper = document.createElement('span');
+  wrapper.innerHTML = HOUSE_SVG;
+  const svg = wrapper.firstElementChild;
+  svg.classList.add(cls);
+  return svg;
+}
+
+function buildIsotypeGrid(containerId, total, filledCount, filledClass, unfilledClass) {
+  const grid = document.getElementById(containerId);
+  if (!grid) return;
+  for (let i = 0; i < total; i++) {
+    const icon = personIcon(i < filledCount ? filledClass : unfilledClass);
+    icon.style.transitionDelay = (i * 15) + 'ms';
+    grid.appendChild(icon);
+  }
+}
+
+function buildHousingGrid(containerId, total, affordableCount) {
+  const grid = document.getElementById(containerId);
+  if (!grid) return;
+  for (let i = 0; i < total; i++) {
+    const icon = houseIcon(i < affordableCount ? 'affordable' : 'market');
+    icon.style.transitionDelay = (i * 40) + 'ms';
+    grid.appendChild(icon);
+  }
+}
+
+function buildJobsIcons(containerId) {
+  const grid = document.getElementById(containerId);
+  if (!grid) return;
+  const breakdown = [
+    { cls: 'high-wage', count: 7 },
+    { cls: 'mid-wage', count: 1 },
+    { cls: 'low-wage', count: 2 },
+  ];
+  breakdown.forEach(({ cls, count }) => {
+    for (let i = 0; i < count; i++) {
+      const icon = personIcon(cls);
+      icon.style.width = '28px';
+      icon.style.height = '42px';
+      grid.appendChild(icon);
+    }
+  });
+}
+
+function buildCommuteFlow() {
+  const liveGrid = document.getElementById('flow-live');
+  const workGrid = document.getElementById('flow-work');
+  if (!liveGrid || !workGrid) return;
+  for (let i = 0; i < 20; i++) {
+    const liveIcon = personIcon('service');
+    liveIcon.style.transitionDelay = (i * 30) + 'ms';
+    liveGrid.appendChild(liveIcon);
+  }
+  for (let i = 0; i < 20; i++) {
+    const workIcon = personIcon(i < 15 ? 'resident' : 'invisible');
+    workIcon.style.transitionDelay = (i * 30) + 'ms';
+    workGrid.appendChild(workIcon);
+  }
+}
+
+// Build all static grids on load
+document.addEventListener('DOMContentLoaded', () => {
+  buildIsotypeGrid('iso-near-grid', 100, 66, 'burdened', 'ok');
+  buildIsotypeGrid('iso-far-grid', 100, 47, 'burdened', 'ok');
+  buildJobsIcons('iso-jobs-grid');
+  buildCommuteFlow();
+  buildHousingGrid('iso-housing-2019-grid', 50, 19);  // 37% of 50 ≈ 19
+  buildHousingGrid('iso-housing-2026-grid', 50, 7);    // 14% of 50 ≈ 7
+});
+
+// Animate isotype containers when they scroll into view
+const isoObserver = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      e.target.setAttribute('data-animated', 'true');
+    }
+  });
+}, { threshold: 0.3 });
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.isotype, .commute-flow').forEach(el => {
+    isoObserver.observe(el);
+  });
+});
+
+// ── Scroll observation (scrolly engine) ─────────────────
+document.addEventListener('DOMContentLoaded', () => {
+
+  // Observe steps for activation
+  const steps = document.querySelectorAll('.scrolly-step');
+  const stepObserver = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        e.target.classList.add('is-active');
+        handleStepEnter(e.target.dataset.step);
+      } else {
+        e.target.classList.remove('is-active');
+      }
+    });
+  }, { threshold: 0.45 });
+
+  steps.forEach(s => stepObserver.observe(s));
+
+  // Observe figures for initial fade-in
+  const figs = document.querySelectorAll('.scrolly-figure img');
+  const figObserver = new IntersectionObserver((entries) => {
+    entries.forEach(e => {
+      if (e.isIntersecting) e.target.classList.add('visible');
+    });
+  }, { threshold: 0.1 });
+
+  figs.forEach(f => figObserver.observe(f));
+});
+
+// Handle which image is visible per section
+function handleStepEnter(step) {
+  // Section 3: swap images
+  if (step && step.startsWith('3')) {
+    const s3 = document.querySelector('#s3 .scrolly-figure');
+    s3.querySelectorAll('img').forEach(img => {
+      img.classList.remove('visible');
+      img.style.opacity = '0';
+    });
+    const target = s3.querySelector(`.fig-${step}`);
+    if (target) {
+      target.classList.add('visible');
+      target.style.opacity = '1';
+    }
+  }
+  // Section 5: swap images
+  if (step && step.startsWith('5')) {
+    const s5 = document.querySelector('#s5 .scrolly-figure');
+    s5.querySelectorAll('img').forEach(img => {
+      img.classList.remove('visible');
+      img.style.opacity = '0';
+    });
+    const target = s5.querySelector(`.fig-${step}`);
+    if (target) {
+      target.classList.add('visible');
+      target.style.opacity = '1';
+    }
+  }
+}
+
+// ── Dashboard Map ───────────────────────────────────────
+let map, transitLayer, devsLayer, jobsLayer, mismatchLayer;
+let jobsData = null, devsData = null, transitData = null, contextData = null;
+const layerState = { transit: true, devs: true, jobs: false, mismatch: false };
+
+const mapSection = document.getElementById('dashboard-section');
+let mapInitialized = false;
+
+const mapObserver = new IntersectionObserver((entries) => {
+  if (entries[0].isIntersecting && !mapInitialized) {
+    mapInitialized = true;
+    initMap();
+  }
+}, { threshold: 0.1 });
+mapObserver.observe(mapSection);
+
+function initMap() {
+  map = L.map('map', {
+    center: [42.36, -71.06],
+    zoom: 12,
+    zoomControl: true,
+    attributionControl: false,
+  });
+
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    maxZoom: 18,
+  }).addTo(map);
+
+  L.control.attribution({ prefix: false, position: 'bottomright' })
+    .addAttribution('CartoDB · OpenStreetMap')
+    .addTo(map);
+
+  loadAllLayers();
+}
+
+async function loadAllLayers() {
+  try {
+    const [tsRes, dvRes, jbRes, ctxRes] = await Promise.all([
+      fetch('outputs/dashboard/transit_stops.geojson'),
+      fetch('outputs/dashboard/developments.geojson'),
+      fetch('outputs/dashboard/jobs_by_tract.geojson'),
+      fetch('outputs/dashboard/neighborhood_context.geojson'),
+    ]);
+    transitData = await tsRes.json();
+    devsData = await dvRes.json();
+    jobsData = await jbRes.json();
+    contextData = await ctxRes.json();
+
+    buildTransitLayer();
+    buildDevsLayer();
+    buildJobsLayer('all');
+    buildMismatchLayer();
+
+    if (layerState.transit) transitLayer.addTo(map);
+    if (layerState.devs) devsLayer.addTo(map);
+  } catch (err) {
+    console.warn('Could not load GeoJSON — serve via HTTP for dashboard.', err);
+    document.getElementById('map').innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--muted);text-align:center;padding:2rem">' +
+      '<div><p style="font-size:1.1rem;margin-bottom:0.5rem">Dashboard requires a local server</p>' +
+      '<p style="font-size:0.85rem;color:var(--dim)">Run: <code>cd fp1 && python -m http.server 8000</code><br>Then open <code>http://localhost:8000/scrolly.html</code></p></div></div>';
+  }
+}
+
+function buildTransitLayer() {
+  transitLayer = L.geoJSON(transitData, {
+    pointToLayer: (f, ll) => {
+      const r = Math.min(8, Math.max(4, f.properties.daily_trips / 500));
+      return L.circleMarker(ll, {
+        radius: r,
+        fillColor: '#003DA5',
+        fillOpacity: 0.8,
+        color: '#fff',
+        weight: 1,
+      });
+    },
+    onEachFeature: (f, layer) => {
+      const p = f.properties;
+      layer.on('click', () => showInfo('Transit Stop', {
+        'Station': p.name,
+        'Lines': (p.routes || []).join(', '),
+        'Daily Trips': p.daily_trips?.toLocaleString() || '—',
+        'Municipality': p.municipality || '—',
+      }));
+    },
+  });
+}
+
+function buildDevsLayer() {
+  devsLayer = L.geoJSON(devsData, {
+    pointToLayer: (f, ll) => {
+      const p = f.properties;
+      const affordable = p.pct_affordable >= 20;
+      const r = Math.min(10, Math.max(2, Math.sqrt(p.total_units) / 2));
+      return L.circleMarker(ll, {
+        radius: r,
+        fillColor: affordable ? '#00843D' : '#DA291C',
+        fillOpacity: 0.5,
+        color: affordable ? '#006B31' : '#B01E13',
+        weight: 1,
+      });
+    },
+    onEachFeature: (f, layer) => {
+      const p = f.properties;
+      layer.on('click', () => showInfo('Development', {
+        'Name': p.name || '—',
+        'Status': p.status,
+        'Municipality': p.municipal,
+        'Total Units': p.total_units?.toLocaleString(),
+        'Affordable Units': p.affordable_units?.toLocaleString(),
+        '% Affordable': p.pct_affordable + '%',
+        'To Rail': p.dist_to_rail_mi + ' mi',
+      }));
+    },
+  });
+}
+
+function buildJobsLayer(filter) {
+  if (jobsLayer) map.removeLayer(jobsLayer);
+  jobsLayer = L.geoJSON(jobsData, {
+    pointToLayer: (f, ll) => {
+      const p = f.properties;
+      let jobCount = p.total_jobs;
+      if (filter !== 'all' && p.sectors) {
+        jobCount = p.sectors[filter] || 0;
+      }
+      if (jobCount < 10) return L.circleMarker(ll, { radius: 0, opacity: 0, fillOpacity: 0 });
+      const r = Math.min(14, Math.max(3, Math.sqrt(jobCount) / 3));
+      return L.circleMarker(ll, {
+        radius: r,
+        fillColor: '#ED8B00',
+        fillOpacity: 0.45,
+        color: '#C77700',
+        weight: 1,
+      });
+    },
+    onEachFeature: (f, layer) => {
+      const p = f.properties;
+      layer.on('click', () => {
+        const info = {
+          'Total Jobs': p.total_jobs?.toLocaleString(),
+          'High Wage (>$40k)': p.pct_high_wage + '%',
+          'Low Wage (≤$15k)': Math.round(p.jobs_low_wage / p.total_jobs * 100) + '%',
+        };
+        if (p.sectors) {
+          const top = Object.entries(p.sectors)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 4)
+            .map(([k, v]) => `${k}: ${v.toLocaleString()}`)
+            .join('<br>');
+          info['Top Sectors'] = top;
+        }
+        showInfo('Job Tract ' + p.tract, info);
+      });
+    },
+  });
+  if (layerState.jobs) jobsLayer.addTo(map);
+}
+
+function buildMismatchLayer() {
+  if (!jobsData || !contextData) return;
+
+  const ctxMap = {};
+  contextData.features.forEach(f => {
+    ctxMap[f.properties.tract] = f.properties;
+  });
+
+  const mismatchFeatures = jobsData.features.filter(f => {
+    const jp = f.properties;
+    const ctx = ctxMap[jp.tract];
+    if (!ctx) return false;
+    const pctLow = jp.jobs_low_wage / jp.total_jobs * 100;
+    return ctx.median_income >= 100000 && pctLow >= 26 && jp.total_jobs >= 100;
+  });
+
+  const mismatchGJ = { type: 'FeatureCollection', features: mismatchFeatures };
+
+  mismatchLayer = L.geoJSON(mismatchGJ, {
+    pointToLayer: (f, ll) => {
+      const r = Math.min(16, Math.max(6, Math.sqrt(f.properties.total_jobs) / 2.5));
+      return L.circleMarker(ll, {
+        radius: r,
+        fillColor: '#ED8B00',
+        fillOpacity: 0.6,
+        color: '#DA291C',
+        weight: 2.5,
+      });
+    },
+    onEachFeature: (f, layer) => {
+      const p = f.properties;
+      const ctx = ctxMap[p.tract] || {};
+      layer.on('click', () => showInfo('Mismatch Zone', {
+        'Tract': p.tract,
+        'Resident Median Income': '$' + (ctx.median_income?.toLocaleString() || '—'),
+        'Total Jobs Here': p.total_jobs?.toLocaleString(),
+        'Low-Wage Jobs': p.jobs_low_wage?.toLocaleString(),
+        '% Low-Wage': Math.round(p.jobs_low_wage / p.total_jobs * 100) + '%',
+        'Poverty Rate': (ctx.poverty_rate || '—') + '%',
+      }));
+      layer.bindTooltip('Mismatch: $' + (ctx.median_income?.toLocaleString() || '?') +
+        ' income, ' + Math.round(p.jobs_low_wage / p.total_jobs * 100) + '% low-wage jobs',
+        { className: 'mismatch-tooltip' });
+    },
+  });
+}
+
+function toggleLayer(name, btn) {
+  layerState[name] = !layerState[name];
+  btn.classList.toggle('active');
+  const layers = { transit: transitLayer, devs: devsLayer, jobs: jobsLayer, mismatch: mismatchLayer };
+  const layer = layers[name];
+  if (!layer) return;
+  if (layerState[name]) {
+    layer.addTo(map);
+  } else {
+    map.removeLayer(layer);
+  }
+}
+
+function filterJobs(val) {
+  buildJobsLayer(val);
+  if (layerState.jobs) jobsLayer.addTo(map);
+}
+
+function showInfo(title, data) {
+  const panel = document.getElementById('info-panel');
+  const titleEl = document.getElementById('info-title');
+  const content = document.getElementById('info-content');
+  titleEl.textContent = title;
+  content.innerHTML = Object.entries(data).map(([k, v]) =>
+    `<div class="info-row"><span>${k}</span><span class="info-val">${v}</span></div>`
+  ).join('');
+  panel.style.display = 'block';
+}
+</script>
+</body>
+</html>
